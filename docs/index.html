@@ -64,18 +64,50 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
 .view{display:none}.view.on{display:block}
 .msg{padding:10px 14px;border-radius:8px;margin:0 0 14px;background:color-mix(in srgb,var(--warn) 12%,transparent);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent)}.msg:empty{display:none}
 </style>
-<header>
-  <div><h1>Estructura<span>Pro</span></h1><div class="src" id="src">Diseño E.060 desde ETABS · sin datos cargados</div></div>
-  <div class="acts">
-    <label class="btn pri" for="fxls" tabindex="0">Cargar Excel de ETABS</label><input id="fxls" type="file" accept=".xlsx,.xls" hidden>
-    <button class="btn" id="bLive">Leer de ETABS en vivo</button>
-    <button class="btn" id="bDemo">Modelo de ejemplo</button>
-    <button class="btn" id="bModelo" title="Mostrar u ocultar el modelo de ETABS al costado">Modelo 3D</button>
+<div id="menubar">
+  <div class="mn"><button>Archivo</button><div class="mnl"><label for="fxls">Cargar Excel de ETABS…</label><button data-act="demo">Modelo de ejemplo</button><hr><button data-act="memoria">Memoria de cálculo</button></div></div>
+  <div class="mn"><button>ETABS</button><div class="mnl"><button data-act="live">Leer de ETABS en vivo</button><button data-act="par">Asignar casos de carga</button></div></div>
+  <div class="mn"><button>Ver</button><div class="mnl"><button data-act="m3d">Vista 3D al costado</button></div></div>
+  <span class="sp"></span><span class="mtit">EstructuraPro · Diseño E.060 desde ETABS</span>
+</div>
+<aside id="izq">
+  <div class="nb" id="nbIzq"><button data-t="etabs" class="on">ETABS</button><button data-t="datos">Datos</button><button data-t="par">Parámetros</button></div>
+  <div class="nbp on" id="t-etabs">
+    <div class="est" id="est"><i></i><span>Sin datos</span></div>
+    <div class="src" id="src">Diseño E.060 desde ETABS · sin datos cargados</div>
+    <button class="btn wide" id="bLive">1. Leer de ETABS en vivo</button>
+    <label class="btn wide" for="fxls" tabindex="0">2. Cargar Excel de ETABS</label><input id="fxls" type="file" accept=".xlsx,.xls" hidden>
+    <button class="btn wide" id="bDemo">3. Modelo de ejemplo</button>
+    <button class="btn wide" id="bModelo" title="Mostrar u ocultar la vista 3D">Vista 3D al costado</button>
+    <ul class="notas">
+      <li>Leer de ETABS usa el ETABS que tengas abierto con el análisis corrido (puente de la app de escritorio).</li>
+      <li>También puedes exportar las tablas a Excel desde ETABS (File → Export → ETABS Tables to Excel) y cargarlas aquí.</li>
+      <li>Revisa en <b>Parámetros</b> que cada caso de carga esté asignado a CM, CV, Sismo X o Sismo Y.</li>
+      <li>Elige el elemento en la barra de arriba: zapatas, vigas de cimentación, columnas, muros, vigas, losas o escaleras. Toca un elemento en la planta para ver su diseño.</li>
+      <li>Lo que sale en rojo se puede revisar con «Revisar ▸»: la app propone soluciones.</li>
+    </ul>
   </div>
-</header>
-<nav id="nav"></nav>
+  <div class="nbp" id="t-datos">
+    <div class="drop" id="drop">Arrastra aquí el Excel exportado de ETABS<br><small>ETABS → File → Export → ETABS Tables to Excel</small></div>
+    <ul class="chk" id="tabs"></ul>
+    <details><summary>Qué tablas marcar al exportar</summary>
+      <p class="mute">Con el análisis corrido, en el diálogo de exportación marca estas tablas (unidades tonf‑m o kN‑m; la app las convierte):</p>
+      <ul><li>Analysis Results → Element Forces – Beams, Element Forces – Columns, Joint Reactions, Pier Forces</li><li>Model Definition → Frame Assignments – Section Properties, Frame Section Property Definitions – Concrete Rectangular, Point/Beam/Column Object Connectivity, Story Definitions</li></ul>
+      <p class="mute">En "Select Load Cases" marca solo los casos simples (CM, CV, sismos). Las combinaciones E.060 las arma la app.</p>
+    </details>
+  </div>
+  <div class="nbp" id="t-par">
+    <div class="form" id="cfg"></div>
+    <h3 style="margin-top:14px">Casos de carga de ETABS</h3>
+    <p class="mute" style="margin:4px 0 8px;font-size:12px">Asigna cada caso a CM, CV, Sismo X o Sismo Y. Se suman los de gravedad y se toma la envolvente de los sísmicos.</p>
+    <table id="casos"><thead><tr><th>Caso</th><th>Tipo</th><th>Asignar a</th></tr></thead><tbody></tbody></table>
+    <p class="mute" style="font-size:12px">Combinaciones: 1.4CM+1.7CV · 1.25(CM+CV)±S · 0.9CM±S (E.060 9.2)</p>
+  </div>
+</aside>
+<div id="centro">
+<div id="barra"><b>Elemento:</b><nav id="nav"></nav></div>
 <main>
-<p class="msg" id="msg"></p>
+<p class="msg" id="msg" hidden></p>
 
 <style>
 .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}@media(max-width:900px){.g2{grid-template-columns:minmax(0,1fr)}}
@@ -84,31 +116,7 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
 .chk li{list-style:none;padding:3px 0}.chk{padding:0;margin:8px 0 0;columns:2 240px}
 details{margin-top:12px}summary{cursor:pointer;font-weight:600}
 </style>
-<section class="view" id="v-datos">
-  <div class="g2">
-    <div class="card">
-      <h2>Fuente de datos</h2>
-      <div class="drop" id="drop" style="margin-top:12px">Arrastra aquí el Excel exportado de ETABS<br><small>ETABS → File → Export → ETABS Tables to Excel</small></div>
-      <ul class="chk" id="tabs"></ul>
-      <details><summary>Qué tablas marcar al exportar</summary>
-        <p class="mute">Con el análisis corrido, en el diálogo de exportación marca estas tablas (unidades tonf‑m o kN‑m; la app las convierte):</p>
-        <ul><li>Analysis Results → Element Forces – Beams, Element Forces – Columns, Joint Reactions, Pier Forces</li><li>Model Definition → Frame Assignments – Section Properties, Frame Section Property Definitions – Concrete Rectangular, Pier Section Properties</li><li>Connectivity → Point, Beam y Column Object Connectivity (para dibujar la planta)</li></ul>
-        <p class="mute">En "Select Load Cases" marca solo los casos simples (CM, CV, sismos). Las combinaciones E.060 las arma la app.</p>
-      </details>
-      <details><summary>Lectura en vivo (puente Python)</summary>
-        <p class="mute">Descarga <b>etabs_puente.py</b> e <b>iniciar.bat</b> del repositorio, colócalos junto a esta página y haz doble clic en <b>iniciar.bat</b> con ETABS abierto y analizado. Se abre la app en <code>http://localhost:8765</code> y el botón "Leer de ETABS en vivo" trae las tablas directamente del modelo.</p>
-      </details>
-    </div>
-    <div class="card">
-      <h2>Parámetros de diseño</h2>
-      <div class="form" id="cfg" style="margin-top:12px"></div>
-      <h3 style="margin-top:18px">Casos de carga de ETABS</h3>
-      <p class="mute" style="margin:4px 0 8px">Asigna cada caso a CM, CV, Sismo X o Sismo Y. Se suman los de gravedad y se toma la envolvente de los sísmicos.</p>
-      <div class="scroll"><table id="casos"><thead><tr><th>Caso</th><th>Tipo</th><th>Asignar a</th></tr></thead><tbody></tbody></table></div>
-      <p class="mute" style="font-size:13px">Combinaciones: 1.4CM+1.7CV · 1.25(CM+CV)±S · 0.9CM±S (E.060 9.2)</p>
-    </div>
-  </div>
-</section>
+<section class="view" id="v-datos"></section>
 
 <style>
 .kpi{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:end;margin-bottom:14px}.kpi div{display:grid}.kpi b{font-size:28px;font-weight:800;line-height:1}.kpi small{color:var(--mute);font-size:12.5px}
@@ -180,6 +188,55 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600}
 <section class="view" id="v-escaleras"></section>
 <section class="view" id="v-memoria"></section>
 </main>
+</div>
+<div id="consola"><div id="logtxt"></div></div>
+<style id="clasico">
+/* ===== Aspecto del Modelador ETABS: ventana clásica de Windows, planta y 3D oscuros ===== */
+:root,:root[data-theme]{color-scheme:light;--bg:#f0f0f0;--card:#ffffff;--ink:#1b1b1b;--mute:#5f6368;--line:#c9c9c9;--acc:#c9361f;--ok:#16804a;--bad:#c62f25;--warn:#9a620a;--conc:#e9e7e1;--steel:#22374b;--sel:#1d5fd1;--izq:360px;--mw:34vw;--logh:120px}
+body{font:13px/1.45 "Segoe UI",Archivo,system-ui,sans-serif;height:100vh;overflow:hidden;display:grid;grid-template-columns:var(--izq) minmax(0,1fr) var(--mw);grid-template-rows:24px minmax(0,1fr) var(--logh);grid-template-areas:"menu menu menu" "izq centro mdl" "log log log";padding:0!important;background:var(--bg)}
+body:not(.mdl){grid-template-columns:var(--izq) minmax(0,1fr) 0}
+h2{font-size:15px;font-weight:700}h3{font-size:13.5px;font-weight:700}
+.btn{min-height:28px;padding:3px 12px;border-radius:2px;border:1px solid #adadad;background:#e1e1e1;font-weight:400;font-size:13px}.btn:hover{background:#e5f1fb;border-color:#0078d7}.btn.pri{background:#e1e1e1;color:var(--ink);border-color:#0078d7;font-weight:600}
+input,select{min-height:26px;padding:2px 6px;border-radius:2px;border:1px solid #adadad;font-size:13px}
+.card{border-radius:3px;padding:12px;border-color:var(--line)}
+/* barra de menú */
+#menubar{grid-area:menu;display:flex;align-items:center;background:#fff;border-bottom:1px solid #e5e5e5;padding:0 4px;z-index:70}
+.mn{position:relative}.mn>button{border:0;background:none;padding:2px 8px;font-size:13px;cursor:pointer}.mn>button:hover,.mn.on>button{background:#e5f1fb}
+.mnl{display:none;position:absolute;top:100%;left:0;min-width:220px;background:#fff;border:1px solid #ccc;box-shadow:2px 3px 8px #0003;padding:3px 0;z-index:80}.mn.on .mnl{display:block}
+.mnl>*{display:block;width:100%;text-align:left;border:0;background:none;padding:5px 22px;font-size:13px;cursor:pointer}.mnl>*:hover{background:#e5f1fb}.mnl hr{margin:3px 0;border:0;border-top:1px solid #ddd;padding:0}
+.mtit{font-size:12px;color:var(--mute);padding-right:8px}#menubar .sp{flex:1}
+/* panel izquierdo con pestañas */
+#izq{grid-area:izq;border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+.nb{display:flex;gap:0;padding:4px 4px 0;border-bottom:1px solid var(--line);flex:none}.nb button{border:1px solid transparent;border-bottom:0;background:#e9e9e9;padding:4px 10px;font-size:13px;cursor:pointer;margin-right:-1px}.nb button.on{background:var(--bg);border-color:var(--line);position:relative;top:1px;padding-bottom:5px}
+.nbp{display:none;overflow:auto;padding:12px;flex:1}.nbp.on{display:block}
+.est{display:flex;gap:6px;align-items:center;font-size:15px;font-weight:700;color:var(--bad)}.est i{width:9px;height:9px;border-radius:50%;background:currentColor}.est.on{color:var(--ok)}
+#izq .src{font-size:12px;color:var(--mute);margin:2px 0 12px}
+.btn.wide{display:block;width:100%;text-align:center;margin-bottom:8px;min-height:32px;font-weight:600}#bModelo.on{background:#cce4f7;border-color:#0078d7;color:var(--ink)}
+ul.notas{margin:12px 0 0;padding-left:16px;font-size:12.5px;color:var(--ink)}ul.notas li{margin-bottom:9px}
+#izq .form{grid-template-columns:1fr 1fr;gap:6px 10px}#izq .form label{font-size:12px}#izq .chk{columns:1}#izq table{font-size:12px}#izq th,#izq td{padding:4px}#izq .drop{padding:14px;font-size:12.5px}
+/* centro */
+#centro{grid-area:centro;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+#barra{display:flex;align-items:center;gap:10px;padding:4px 10px;border-bottom:1px solid var(--line);flex:none;background:var(--bg)}
+#nav{position:static;background:none;border:0;padding:0;display:flex;gap:2px 14px;flex-wrap:wrap;overflow:visible}
+#nav a{padding:3px 0;border:0;color:var(--ink);font-weight:400;display:flex;align-items:center;gap:5px}#nav a::before{content:'';width:12px;height:12px;border-radius:50%;border:1px solid #6b6b6b;background:#fff;box-sizing:border-box}
+#nav a.on::before{background:radial-gradient(circle,#1b1b1b 0 3px,#fff 3.5px)}#nav a.on{color:var(--ink);font-weight:600}
+#nav a b{font-size:10.5px;padding:0 5px}
+#centro main{flex:1;overflow:auto;max-width:none;margin:0;padding:12px 14px 30px}
+/* planta oscura como en el Modelador */
+.plan,.card.plan{background:#1e2229!important;border-color:#1e2229;--ink:#e5e7eb;--mute:#9ca3af;--line:#4b5563;--card:#2b313b;--bg:#1e2229;--conc:#2a2d31;--ok:#4cc487;--bad:#ff6a5e;--sel:#7fb0ff;--warn:#e6aa4b;color:#e5e7eb}
+.plan .legend{color:#cbd5e1}
+/* vista 3D a la derecha */
+#mdl{grid-area:mdl;position:relative!important;inset:auto!important;width:auto!important;box-shadow:none!important;background:var(--bg)!important;border-left:1px solid var(--line)!important;z-index:1!important;min-width:0}
+#mdl .mhead{padding:4px 6px}#mdl .mhead h3{font-size:14px}#mdl .mbar{padding:4px 8px;font-size:12px}
+#mdl .mview{background:#1e2229}#mdl #m3d{color:#9ca3af}#mdl .mleg,#mdl .minfo{font-size:12px}#mCerrar{display:none}
+#mdl .mgrip{left:-3px}
+/* registro */
+.det table td.n{white-space:normal;overflow-wrap:anywhere}.det table td:first-child{width:46%}
+#consola{grid-area:log;background:#111318;color:#d1d5db;font:12px/1.45 Consolas,ui-monospace,monospace;overflow:auto;padding:4px 6px;border-top:1px solid #000}
+#consola .w{color:#f3c56b}#consola .t{color:#6b7280}
+body.pz #izq,body.pv #izq{display:none}
+@media print{body{display:block!important;height:auto;overflow:visible}#menubar,#izq,#mdl,#consola,#barra{display:none!important}#centro{display:block;overflow:visible}#centro main{overflow:visible}}
+</style>
 
 <script src="vendor/xlsx.full.min.js"></script>
 <script>
@@ -3321,7 +3378,13 @@ const CFG0 = { fc: 210, fy: 4200, sistema: 'muros', qadm: 1.5, fsis: 1.3, fz: 0.
 const S = { T: {}, fuente: '', casos: [], mapa: {}, cfg: { ...CFG0 }, geo: { P: {}, V: {}, C: {} }, R: { zapatas: [], vcim: [], columnas: [], muros: [], vigas: [] }, ov: { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }, sel: {}, piso: {}, losa: null, esc: null };
 try { const s = JSON.parse(localStorage.getItem('epro') || '{}'); Object.assign(S.cfg, s.cfg || {}); if (!s.cfg || !('lind' in s.cfg)) S.cfg.lind = 'x0'; S.mapaGuardado = s.mapa || {}; S.losa = s.losa || null; S.esc = s.esc || null; } catch (e) { S.mapaGuardado = {}; }
 const guardar = () => { try { localStorage.setItem('epro', JSON.stringify({ cfg: S.cfg, mapa: S.mapa, losa: S.losa, esc: S.esc })); } catch (e) {} };
-const aviso = (t) => { $('#msg').textContent = t || ''; };
+function logLinea(t, cls = '') {
+  const c = document.getElementById('logtxt'); if (!c || !t) return;
+  const h = new Date().toTimeString().slice(0, 8), d = document.createElement('div'); d.className = cls;
+  d.innerHTML = `<span class="t">${h}</span>  ${String(t).replace(/[&<>]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[x]))}`; c.appendChild(d);
+  const k = c.parentElement; k.scrollTop = k.scrollHeight;
+}
+const aviso = (t) => { $('#msg').textContent = t || ''; if (t) logLinea(t, 'w'); };
 
 // ---------- Tablas de ETABS ----------
 const TK = {
@@ -3820,17 +3883,20 @@ const SIN_PISO = new Set(['zapatas', 'vcim']);
 
 function navHTML() {
   const cur = vistaActual();
-  $('#nav').innerHTML = VISTAS.map(([id, t]) => {
+  $('#nav').innerHTML = VISTAS.filter(([id]) => id !== 'datos').map(([id, t]) => {
     const r = S.R[id]; const nb = r && r.length ? r.filter((x) => !(x.okZP ?? x.ok)).length : null;
     return `<a href="#${id}" class="${id === cur ? 'on' : ''}">${t}${nb === null ? '' : `<b class="${nb ? '' : 'z'}">${nb ? nb : '✓'}</b>`}</a>`;
   }).join('');
 }
-function vistaActual() { const h = location.hash.slice(1); return VISTAS.some((v) => v[0] === h) ? h : (Object.keys(S.T).length ? 'zapatas' : 'datos'); }
+function vistaActual() { const h = location.hash.slice(1); return VISTAS.some((v) => v[0] === h) && h !== 'datos' ? h : 'zapatas'; }
+function izqTab(t) { $$('#nbIzq button').forEach((b) => b.classList.toggle('on', b.dataset.t === t)); $$('#izq .nbp').forEach((p) => p.classList.toggle('on', p.id === 't-' + t)); }
 function mostrar() {
+  if (location.hash === '#datos') { izqTab('par'); history.replaceState(null, '', '#zapatas'); }
   const v = vistaActual();
+  try { renderDatos(); } catch (e) { console.error(e); }
   $$('.view').forEach((s) => s.classList.toggle('on', s.id === 'v-' + v));
   navHTML();
-  if (MODS[v]) renderMod(v); else if (v === 'losas') renderLosa(); else if (v === 'escaleras') renderEsc(); else if (v === 'memoria') renderMemoria(); else renderDatos();
+  if (MODS[v]) renderMod(v); else if (v === 'losas') renderLosa(); else if (v === 'escaleras') renderEsc(); else if (v === 'memoria') renderMemoria();
 }
 
 // ---------- Datos ----------
@@ -3867,6 +3933,8 @@ function cargar(T, fuente) {
   detectarCasos(); recalcular();
   const nt = Object.keys(TNOM).filter((id) => tabla(id)).length;
   $('#src').textContent = `${fuente} · ${nt} tablas reconocidas · ${S.casos.length} casos`;
+  $('#est').classList.add('on'); $('#est span').textContent = /en vivo/i.test(fuente) ? 'Conectado a ETABS' : 'Datos cargados';
+  logLinea(`Cargado: ${fuente} · ${nt} tablas reconocidas · ${S.casos.length} casos · ${S.R.columnas.length} columnas · ${S.R.vigas.length} vigas · ${S.R.zapatas.length} zapatas`);
   const sin = ['CM', 'CV', 'SX', 'SY'].filter((c) => !Object.values(S.mapa).includes(c));
   aviso(sin.length ? `Revisa la asignación de casos en "Datos ETABS": falta ${sin.join(', ')}.` : (S.R.vigas.length + S.R.columnas.length + S.R.zapatas.length + S.R.muros.length === 0 ? 'No se encontraron fuerzas de elementos. Verifica que exportaste las tablas de resultados.' : ''));
   if (!location.hash || location.hash === '#datos') location.hash = sin.length ? 'datos' : 'zapatas'; else mostrar();
@@ -4196,6 +4264,19 @@ $('#bLive').addEventListener('click', async () => {
 });
 $('#bDemo').addEventListener('click', () => cargar(modeloEjemplo(), 'Modelo de ejemplo (2 pisos, datos ficticios)'));
 window.addEventListener('hashchange', mostrar);
+
+// ---------- ventana estilo Modelador: pestañas del panel izquierdo y menús ----------
+$('#nbIzq').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) izqTab(b.dataset.t); });
+document.addEventListener('click', (e) => {
+  const mb = e.target.closest('.mn > button');
+  $$('.mn').forEach((m) => { if (!mb || m !== mb.parentElement) m.classList.remove('on'); });
+  if (mb) { mb.parentElement.classList.toggle('on'); return; }
+  const it = e.target.closest('.mnl > *'); if (!it) return;
+  $$('.mn').forEach((m) => m.classList.remove('on'));
+  const a = it.dataset.act;
+  if (a === 'demo') $('#bDemo').click(); else if (a === 'live') $('#bLive').click(); else if (a === 'm3d') $('#bModelo').click();
+  else if (a === 'memoria') location.hash = 'memoria'; else if (a === 'par') izqTab('par');
+});
 
 // ===================== Zapatas: motor ZapatasPro integrado =====================
 const ZP = { mod: null, err: null, ctl: null, view: 'plan', panel: 'res', cur: null, t: null };
@@ -4822,7 +4903,7 @@ function abrirModelo(on) {
   if (!$('#mdl')) {
     const d = document.createElement('aside'); d.id = 'mdl';
     d.innerHTML = `<div class="mgrip" title="Arrastra para cambiar el ancho"></div>
-      <div class="mhead"><h3>Modelo ETABS</h3><span class="sp"></span><button class="btn sm" data-mv="3d">3D</button><button class="btn sm" data-mv="top">Planta</button><button class="btn sm" data-mv="x">Elev. X</button><button class="btn sm" data-mv="y">Elev. Y</button><button class="btn sm" id="mCerrar" aria-label="Cerrar">✕</button></div>
+      <div class="mhead"><h3>Vista 3D</h3><span class="sp"></span><button class="btn sm" data-mv="top">Planta</button><button class="btn sm" data-mv="y">Lateral</button><button class="btn sm" data-mv="x">Frente</button><button class="btn sm" data-mv="3d">Iso</button><button class="btn sm" id="mCerrar" aria-label="Cerrar">✕</button></div>
       <div class="mbar"><label>Piso <select id="mPiso"></select></label><label>Color <select id="mModo"><option value="estado">Estado del diseño</option><option value="seccion">Por sección</option></select></label>
       <span class="mchk">${[['eje', 'Ejes'], ['col', 'Columnas'], ['vig', 'Vigas'], ['mur', 'Muros'], ['los', 'Losas'], ['zap', 'Zapatas']].map(([k, t]) => `<label><input type="checkbox" data-mt="${k}" ${MD.ver[k] ? 'checked' : ''}> ${t}</label>`).join('')}</span></div>
       <div class="mview"><div id="m3d"></div><div class="mtip" id="mTip"></div></div>
@@ -5008,7 +5089,7 @@ function sincronizarVista() {
   recalcular = function () { const o = _r.apply(this, arguments); if (MD.abierto && MD.listo) setTimeout(() => { try { construirModelo(); } catch (e) { console.error(e); errorModelo(e); } }, 0); return o; };
   try { const w = localStorage.getItem('epro_mw'); if (w) document.body.style.setProperty('--mw', w); } catch (e) {}
   $('#bModelo').addEventListener('click', () => abrirModelo());
-  if (innerWidth >= 1000) abrirModelo(true);
+  abrirModelo(true);
 })();
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------
