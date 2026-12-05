@@ -3313,6 +3313,7 @@ const num = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v ?
 const fx = (v, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '—');
 const gv = (r, ...k) => { for (const x of k) if (r[x] !== undefined && r[x] !== '') return r[x]; return undefined; };
 const pill = (ok, t) => `<span class="pill ${ok ? 'ok' : 'bad'}">${t || (ok ? 'Cumple' : 'Revisar')}</span>`;
+const toM = (v) => (v <= 0 ? 0 : v <= 30 ? v : v <= 3000 ? v / 100 : v / 1000); // longitudes (alturas de piso): m, cm o mm
 const toCm = (v) => Math.round((v <= 0 ? 0 : v <= 3 ? v * 100 : v <= 300 ? v : v / 10) * 10) / 10;
 const m2s = (cm) => (cm / 100).toFixed(2);
 
@@ -3538,13 +3539,13 @@ function disColumna(base, ov) {
 }
 function alturasPiso() {
   const H = {};
-  for (const r of tabla('pisos') || []) { const n = String(gv(r, 'story', 'name') ?? ''), h = num(gv(r, 'height', 'storyheight')); if (n && h > 0) H[n] = toCm(h) / 100; }
+  for (const r of tabla('pisos') || []) { const n = String(gv(r, 'story', 'name') ?? ''), h = num(gv(r, 'height', 'storyheight')); if (n && h > 0) H[n] = toM(h); }
   return H;
 }
 function procColumnas() {
   const T = tabla('columnas'); if (!T) return [];
   const SEC = secciones(), cfg = S.cfg, out = [], HP = alturasPiso(), LC = {}, HV = {};
-  for (const r of tabla('ccon') || []) { const u = String(gv(r, 'uniquename') ?? ''), l = num(gv(r, 'length')); if (u && l > 0) LC[u] = toCm(l) / 100; }
+  for (const r of tabla('ccon') || []) { const u = String(gv(r, 'uniquename') ?? ''), l = num(gv(r, 'length')); if (u && l > 0) LC[u] = toM(l); }
   for (const [u, v] of Object.entries(S.geo.V || {})) { const d = dimSec(SEC.asg['u' + u] || SEC.asg[v.st + '|' + v.lab] || '', SEC, { b: 0, h: 0 }); if (!d.sup && d.h) HV[v.st] = Math.max(HV[v.st] || 0, d.h / 100); }
   const M = agrupar(T, (r) => String(r.story ?? '') + '|' + String(gv(r, 'column', 'label', 'frame') ?? ''), (r) => +num(r.station).toFixed(3), ['p', 'v2', 'v3', 'm2', 'm3']);
   for (const [k, e] of M) {
