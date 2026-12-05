@@ -42,7 +42,7 @@ body.mdl #mdl{display:flex}
 .mhead,.mbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}.mhead .sp,.mih .sp{flex:1}
 .btn.sm{min-height:32px;padding:4px 10px;font-size:13px}#bModelo.on{background:var(--sel);color:#fff;border-color:var(--sel)}
 .mbar label{display:flex;gap:6px;align-items:center;font-size:13px}.mbar select{width:auto;min-height:32px;font-size:13px}.mchk{display:flex;gap:10px;flex-wrap:wrap}.mchk input{width:auto;min-height:0}
-.mview{position:relative;flex:1;min-height:200px}#m3d{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}#m3d canvas{display:block}
+.mview{position:relative;flex:1;min-height:200px}#m3d{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}#m3d canvas{display:block}#m3d.vacio::after{content:'Carga un modelo (Excel o ETABS en vivo) para verlo aquí.';position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);pointer-events:none}
 .mtip{position:absolute;display:none;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:3px 8px;border-radius:5px;white-space:nowrap}
 .mleg{padding:8px 12px;border-top:1px solid var(--line);font-size:12.5px;display:flex;flex-wrap:wrap;gap:4px 12px;max-height:110px;overflow:auto}.mleg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}.mcnt{flex-basis:100%}
 .minfo{padding:8px 12px 12px;border-top:1px solid var(--line);max-height:38vh;overflow:auto;font-size:13px}.minfo th{width:40%}.mih{display:flex;gap:8px;align-items:center;margin-bottom:6px}
@@ -4821,7 +4821,7 @@ function abrirModelo(on) {
     const g = $('.mgrip', d); g.addEventListener('pointerdown', (e) => { g.setPointerCapture(e.pointerId); const mv = (ev) => { const w = Math.min(Math.max(320, innerWidth - ev.clientX), innerWidth * 0.75); document.body.style.setProperty('--mw', w + 'px'); MD.redim?.(); }; g.addEventListener('pointermove', mv); g.addEventListener('pointerup', () => { g.removeEventListener('pointermove', mv); try { localStorage.setItem('epro_mw', document.body.style.getPropertyValue('--mw')); } catch (er) {} }, { once: true }); });
   }
   $('#m3d').textContent = 'Cargando vista 3D…';
-  cargarThree().then(() => { iniciarEscena(); construirModelo(); }).catch(() => { $('#m3d').textContent = 'No se pudo cargar la librería 3D.'; });
+  cargarThree().then(() => { try { iniciarEscena(); construirModelo(); } catch (e) { console.error(e); errorModelo(e); } }, () => { $('#m3d').textContent = 'No se pudo cargar la librería 3D.'; });
 }
 
 function iniciarEscena() {
@@ -4851,11 +4851,12 @@ function caja(a, b, w, h, ofs) { // eje a→b, ancho w (horizontal), peralte h, 
   const A = V3(a), B = V3(b), L = A.distanceTo(B), g = new THREE.BoxGeometry(w, h, L), mesh = new THREE.Mesh(g);
   mesh.position.copy(A).add(B).multiplyScalar(0.5); mesh.position.y += ofs; mesh.lookAt(B.x, B.y + ofs, B.z); return mesh;
 }
+function errorModelo(e) { if (!MD.listo) { $('#m3d').textContent = /webgl/i.test(e.message || '') ? 'Este equipo no permite gráficos 3D (WebGL) en la ventana. Actualiza el driver de video o abre la app web en Chrome.' : 'No se pudo iniciar la vista 3D.'; } const b = $('#mInfo'); if (b) b.innerHTML = `<p class="bad">No se pudo dibujar el modelo: ${esc(e.message || e)}</p><p class="mute">Mándame una captura de este mensaje.</p>`; }
 function construirModelo() {
   const { L, nW, nF } = elementosModelo(); MD.data = L; MD.nW = nW; MD.nF = nF;
   for (const o of MD.objs) { o.geometry.dispose(); o.children.forEach((c) => c.geometry.dispose()); MD.grupo.remove(o); } MD.objs = [];
   for (const el of L) {
-    let m;
+    let m; try {
     if (el.t === 'col') { const A = V3(el.a), B = V3(el.b), H = A.distanceTo(B); m = new THREE.Mesh(new THREE.BoxGeometry(el.sec.h / 100, H, el.sec.b / 100)); m.position.copy(A).add(B).multiplyScalar(0.5); }
     else if (el.t === 'vig') m = caja(el.a, el.b, el.sec.b / 100, el.sec.h / 100, -el.sec.h / 200);
     else if (el.t === 'mur' || el.t === 'los') {
@@ -4863,13 +4864,16 @@ function construirModelo() {
       for (let i = 1; i < P.length - 1; i++) v.push(...P[0].toArray(), ...P[i].toArray(), ...P[i + 1].toArray());
       g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); m = new THREE.Mesh(g);
     } else if (el.t === 'zap') { const z = el.z, hz = z.hz || 0.6, p = { x: el.a.x + (z.ox || 0), y: el.a.y + (z.oy || 0), z: el.a.z - 0.05 - hz / 2 }; m = new THREE.Mesh(new THREE.BoxGeometry(z.L, hz, z.B)); m.position.copy(V3(p)); }
+    } catch (e) { console.warn('elemento omitido', el, e); continue; }
+    if (!m) continue;
     if (el.t !== 'los') m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), MD.matBorde || (MD.matBorde = new THREE.LineBasicMaterial({ color: 0x0b2a18, transparent: true, opacity: 0.45 }))));
     m.userData.el = el; el.mesh = m; MD.objs.push(m); MD.grupo.add(m);
   }
   const ps = [...new Set(L.filter((e) => e.t !== 'zap').map((e) => e.st))], z = {}; for (const e of L) if (e.a) z[e.st] = Math.max(z[e.st] ?? -1e9, e.a.z, e.b?.z ?? -1e9); ps.sort((a, b) => (z[b] ?? 0) - (z[a] ?? 0));
   $('#mPiso').innerHTML = `<option value="">Todos</option>${ps.map((p) => `<option ${p === MD.piso ? 'selected' : ''}>${esc(p)}</option>`).join('')}`;
   construirEjes(L, z);
-  pintarModelo(); if (!MD.camOk) { vistaModelo('3d'); MD.camOk = true; }
+  $('#m3d').classList.toggle('vacio', !L.length);
+  pintarModelo(); const fuente = S.fuente + '|' + L.length; if (MD.camOk !== fuente && vistaModelo(MD.vista || '3d')) MD.camOk = fuente;
   infoModelo(MD.sel && L.find((e) => e.t === MD.sel.t && e.un === MD.sel.un));
 }
 function etiqueta(txt, col, circ, sz) {
@@ -4928,7 +4932,7 @@ function pintarModelo(soloColor) {
   if (!soloColor) encuadrar();
 }
 function encuadrar() {
-  const vis = MD.objs.filter((o) => o.visible); if (!vis.length) return;
+  const vis = MD.objs.filter((o) => o.visible); if (!vis.length) { MD.bb = null; return; }
   const bb = new THREE.Box3(); vis.forEach((o) => bb.expandByObject(o)); MD.bb = bb;
 }
 function ajustarOrto() {
@@ -4938,7 +4942,7 @@ function ajustarOrto() {
   o.left = -hh * asp; o.right = hh * asp; o.top = hh; o.bottom = -hh; o.updateProjectionMatrix();
 }
 function vistaModelo(v) {
-  encuadrar(); const bb = MD.bb; if (!bb) return;
+  encuadrar(); const bb = MD.bb; if (!bb) return false;
   MD.vista = v; const orto = v !== '3d', cam = orto ? MD.camO : MD.camP;
   const c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3()), r = Math.max(s.x, s.y, s.z) * 1.25 + 2;
   const d = { '3d': [1, 0.8, 1.2], top: [0, 1, 0], x: [0, 0, 1], y: [1, 0, 0] }[v];
@@ -4947,6 +4951,7 @@ function vistaModelo(v) {
   MD.cam = cam; MD.ctl.object = cam; MD.ctl.target.copy(c); MD.ctl.enableRotate = !orto; cam.lookAt(c); ajustarOrto(); cam.updateProjectionMatrix(); MD.ctl.update();
   if (MD.niv) MD.niv.visible = v !== 'top';
   document.querySelectorAll('[data-mv]').forEach((b) => b.classList.toggle('pri', b.dataset.mv === v));
+  return true;
 }
 function infoModelo(el) {
   const b = $('#mInfo'); if (!b) return;
@@ -4983,7 +4988,7 @@ function resaltarModelo(mod, key) {
   elegirViga = function (k, ...a) { const o = _v(k, ...a); resaltarModelo('vigas', k); return o; };
   elegirZapata = function (k, ...a) { const o = _z(k, ...a); resaltarModelo('zapatas', k); return o; };
   renderMod = function (id, ...a) { const o = _m(id, ...a); if (id === 'muros') resaltarModelo('muros', S.sel.muros); return o; };
-  recalcular = function () { const o = _r.apply(this, arguments); if (MD.abierto && MD.listo) setTimeout(construirModelo, 0); return o; };
+  recalcular = function () { const o = _r.apply(this, arguments); if (MD.abierto && MD.listo) setTimeout(() => { try { construirModelo(); } catch (e) { console.error(e); errorModelo(e); } }, 0); return o; };
   try { const w = localStorage.getItem('epro_mw'); if (w) document.body.style.setProperty('--mw', w); } catch (e) {}
   $('#bModelo').addEventListener('click', () => abrirModelo());
   if (innerWidth >= 1000) abrirModelo(true);

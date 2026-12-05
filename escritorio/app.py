@@ -10,6 +10,8 @@ import threading
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import etabs_puente as ep  # noqa: E402
+# WebGL para el modelo 3D aunque la GPU esté en la lista negra del motor (laptops con doble GPU)
+os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--ignore-gpu-blocklist --enable-unsafe-swiftshader")
 import webview  # noqa: E402
 
 
