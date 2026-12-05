@@ -3317,7 +3317,7 @@ const toM = (v) => (v <= 0 ? 0 : v <= 30 ? v : v <= 3000 ? v / 100 : v / 1000); 
 const toCm = (v) => Math.round((v <= 0 ? 0 : v <= 3 ? v * 100 : v <= 300 ? v : v / 10) * 10) / 10;
 const m2s = (cm) => (cm / 100).toFixed(2);
 
-const CFG0 = { fc: 210, fy: 4200, sistema: 'muros', qadm: 1.5, fsis: 1.3, fz: 0.08, rec: 4, apoyo: 0.30, hViga: 0.50, hPiso: 3.0, R: 6, cruzados: true, dbZap: '5/8', hzMin: 0.50, colDef: '30x50', dbVC: '3/4', lind: '', Df: 1.50 };
+const CFG0 = { fc: 210, fy: 4200, sistema: 'muros', qadm: 1.5, fsis: 1.3, fz: 0.08, rec: 4, apoyo: 0.30, hViga: 0.50, hPiso: 3.0, R: 6, cruzados: true, dbZap: '5/8', hzMin: 0.50, colDef: '30x50', dbVC: '3/4', lind: '', Df: 1.50, torsion: 'compat' };
 const S = { T: {}, fuente: '', casos: [], mapa: {}, cfg: { ...CFG0 }, geo: { P: {}, V: {}, C: {} }, R: { zapatas: [], vcim: [], columnas: [], muros: [], vigas: [] }, ov: { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }, sel: {}, piso: {}, losa: null, esc: null };
 try { const s = JSON.parse(localStorage.getItem('epro') || '{}'); Object.assign(S.cfg, s.cfg || {}); if (!s.cfg || !('lind' in s.cfg)) S.cfg.lind = 'x0'; S.mapaGuardado = s.mapa || {}; S.losa = s.losa || null; S.esc = s.esc || null; } catch (e) { S.mapaGuardado = {}; }
 const guardar = () => { try { localStorage.setItem('epro', JSON.stringify({ cfg: S.cfg, mapa: S.mapa, losa: S.losa, esc: S.esc })); } catch (e) {} };
@@ -3468,11 +3468,14 @@ function autoBarrasViga(mu, b, h, cfg) {
   }
   return barras;
 }
+// Torsión E.060 11.6.2.2: en torsión de compatibilidad VigasPro reduce Tu a φ·Tcr (φ·0.33√f'c·Acp²/pcp en MPa)
+function modoTorsion(key) { const d = S.vd?.[key]?.tipoTorsion; return d ? (d === 'compatibilidad' ? 'compat' : 'equil') : S.ov.vigas[key]?.tor || S.cfg.torsion || 'compat'; }
+const tipoTor = (m) => (m === 'compat' ? 'compatibilidad' : 'equilibrio');
 function disViga(base, ov) {
   if (S.vd?.[base.key]) { const D = clon(S.vd[base.key]), R = calcular(D), errs = R.avisos.filter((a) => !/Ln\/h/.test(a)); return { ...base, b: D.b, h: D.h, D, R, met: metrado(D, R), ok: errs.length === 0, ov: true, vp: true }; }
   const cfg = S.cfg, b = ov.b || base.sec.b, h = ov.h || base.sec.h;
   let barras = ov.barras ? JSON.parse(JSON.stringify(ov.barras)) : autoBarrasViga(base.mu, b, h, cfg);
-  const D = { ...DEFAULTS, lat: ov.lat || { n: 0, id: '1/2' }, sistema: cfg.sistema === 'porticos' ? 'porticos' : 'muros', fc: cfg.fc, fy: cfg.fy, rec: cfg.rec, dp: 6, b, h, ln: base.ln, apIzq: cfg.apoyo / 2, apDer: cfg.apoyo / 2, mu: base.mu, barras, Vg: base.Vg, vu25: cfg.sistema === 'porticos' ? 0 : base.vu25, tu: base.tu, x1: base.x1, x2: base.x2, elemento: base.lab };
+  const D = { ...DEFAULTS, lat: ov.lat || { n: 0, id: '1/2' }, sistema: cfg.sistema === 'porticos' ? 'porticos' : 'muros', fc: cfg.fc, fy: cfg.fy, rec: cfg.rec, dp: 6, b, h, ln: base.ln, apIzq: cfg.apoyo / 2, apDer: cfg.apoyo / 2, mu: base.mu, barras, Vg: base.Vg, vu25: cfg.sistema === 'porticos' ? 0 : base.vu25, tu: base.tu, tipoTorsion: tipoTor(S.ov.vigas[base.key]?.tor || S.cfg.torsion || 'compat'), x1: base.x1, x2: base.x2, elemento: base.lab };
   let R = calcular(D);
   if (!ov.barras) for (let it = 0; it < 4; it++) {
     let cambio = false;
@@ -3481,7 +3484,7 @@ function disViga(base, ov) {
     R.cuarto.forEach((ok, i) => { if (!ok) { D.barras[i][1].n++; cambio = true; } });
     if (!cambio) break; R = calcular(D);
   }
-  if (!ov.barras && R.T.hay && R.T.latReq > 0) {
+  if (!ov.barras && !ov.lat && R.T.hay) {
     const id = R.T.dbMinLat > 1.27 ? '5/8' : '1/2', cara = h - 2 * cfg.rec - 2;
     D.lat = { n: Math.max(2 * Math.ceil(cara / 30 - 1), 2 * Math.ceil(R.T.latReq / (2 * BARS[id].a))), id }; R = calcular(D);
   }
@@ -3831,7 +3834,7 @@ function mostrar() {
 }
 
 // ---------- Datos ----------
-const CFG_UI = [['fc', "f'c (kg/cm²)"], ['fy', 'fy (kg/cm²)'], ['sistema', 'Sistema estructural', [['muros', 'Muros / dual'], ['porticos', 'Pórticos']]], ['rec', 'Recubrimiento (cm)'], ['apoyo', 'Ancho de apoyo de vigas (m)'], ['hViga', 'Peralte de viga para hn de columnas (m)'], ['hPiso', 'Altura típica de piso (m)'], ['R', 'R (amplificación de placas)'], ['qadm', 'q adm suelo (kg/cm²)'], ['fsis', 'Incremento de q adm con sismo'], ['fz', 'Peso propio zapata (fracción de P)'], ['hzMin', 'Peralte mínimo de zapata (m)'], ['Df', 'Profundidad de desplante Df (m)'], ['dbZap', 'Barra de zapatas', [['1/2', '1/2"'], ['5/8', '5/8"'], ['3/4', '3/4"']]], ['dbVC', 'Barra de vigas de cimentación', [['5/8', '5/8"'], ['3/4', '3/4"'], ['1', '1"']]], ['colDef', 'Columna por defecto (cm)'], ['cruzados', 'Momentos cruzados del sismo en zapatas', [['true', 'Despreciar (= 0)'], ['false', 'Considerar']]]];
+const CFG_UI = [['fc', "f'c (kg/cm²)"], ['fy', 'fy (kg/cm²)'], ['sistema', 'Sistema estructural', [['muros', 'Muros / dual'], ['porticos', 'Pórticos']]], ['rec', 'Recubrimiento (cm)'], ['apoyo', 'Ancho de apoyo de vigas (m)'], ['hViga', 'Peralte de viga para hn de columnas (m)'], ['hPiso', 'Altura típica de piso (m)'], ['R', 'R (amplificación de placas)'], ['qadm', 'q adm suelo (kg/cm²)'], ['fsis', 'Incremento de q adm con sismo'], ['fz', 'Peso propio zapata (fracción de P)'], ['hzMin', 'Peralte mínimo de zapata (m)'], ['Df', 'Profundidad de desplante Df (m)'], ['dbZap', 'Barra de zapatas', [['1/2', '1/2"'], ['5/8', '5/8"'], ['3/4', '3/4"']]], ['dbVC', 'Barra de vigas de cimentación', [['5/8', '5/8"'], ['3/4', '3/4"'], ['1', '1"']]], ['colDef', 'Columna por defecto (cm)'], ['cruzados', 'Momentos cruzados del sismo en zapatas', [['true', 'Despreciar (= 0)'], ['false', 'Considerar']]], ['torsion', 'Torsión en vigas (E.060 11.6.2)', [['compat', 'Compatibilidad: Tu ≤ φTcr'], ['equil', 'Equilibrio: Tu completo de ETABS']]]];
 function renderDatos() {
   $('#cfg').innerHTML = CFG_UI.map(([k, t, o]) => `<label>${t}${o ? `<select data-c="${k}">${o.map(([v, tt]) => `<option value="${v}" ${String(S.cfg[k]) === v ? 'selected' : ''}>${tt}</option>`).join('')}</select>` : `<input data-c="${k}" value="${esc(S.cfg[k])}" ${k === 'colDef' ? '' : 'inputmode="decimal"'}>`}</label>`).join('');
   $('#casos tbody').innerHTML = S.casos.length ? S.casos.map((c) => `<tr><td>${esc(c.n)}</td><td class="mute">${esc(c.t)}</td><td><select data-caso="${esc(c.n)}">${[['', '— no usar —'], ['CM', 'Carga muerta (CM)'], ['CV', 'Carga viva (CV)'], ['SX', 'Sismo X'], ['SY', 'Sismo Y']].map(([v, t]) => `<option value="${v}" ${S.mapa[c.n] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('') : '<tr><td colspan="3" class="mute">Carga un modelo para ver sus casos.</td></tr>';
@@ -3842,7 +3845,7 @@ function renderDatos() {
 let tRecalc = null;
 document.addEventListener('change', (e) => {
   const c = e.target.dataset.c, cs = e.target.dataset.caso;
-  if (c) { const v = e.target.value; S.cfg[c] = c === 'sistema' || c === 'dbZap' || c === 'dbVC' || c === 'colDef' ? v : c === 'cruzados' ? v === 'true' : num(v); }
+  if (c) { const v = e.target.value; S.cfg[c] = c === 'sistema' || c === 'torsion' || c === 'dbZap' || c === 'dbVC' || c === 'colDef' ? v : c === 'cruzados' ? v === 'true' : num(v); }
   else if (cs !== undefined) S.mapa[cs] = e.target.value;
   else return;
   guardar(); clearTimeout(tRecalc); tRecalc = setTimeout(() => { recalcular(); navHTML(); }, 150);
@@ -4446,6 +4449,12 @@ function elegirViga(key, recargar) {
   VPRO.cargar(S.vd[key] || dVigaDesde(r), alCambiarViga(key));
   renderVigasPro(true);
 }
+function cambiarTorsion(key, modo) {
+  const r = S.R.vigas.find((x) => x.key === key); if (!r) return;
+  S.ov.vigas[key] = { ...(S.ov.vigas[key] || {}), tor: modo };
+  if (S.vd[key]) S.vd[key].tipoTorsion = tipoTor(modo);
+  Object.assign(r, disViga(r, S.ov.vigas[key])); navHTML(); elegirViga(key);
+}
 function pintarListaVigas() {
   const L = filtrados('vigas'), nOk = L.filter((r) => r.ok).length;
   $('#vKpi').innerHTML = `<div><b>${L.length}</b><small>vigas en el piso</small></div><div><b class="ok">${nOk}</b><small>cumplen</small></div><div><b class="${L.length - nOk ? 'bad' : 'mute'}">${L.length - nOk}</b><small>por revisar</small></div><div><b>${fx(L.reduce((s, r) => s + r.met.total, 0), 0)}</b><small>kg de acero</small></div><div><b>${L.filter((r) => S.vd[r.key]).length}</b><small>editadas en VigasPro</small></div>`;
@@ -4481,10 +4490,11 @@ function renderVigasPro(soloLista) {
   const r = all.find((x) => x.key === S.sel.vigas);
   $('#vSel').innerHTML = `<h3>Viga ${esc(r.lab)}</h3><div class="sub">${esc(r.story)} · ${r.sec.sup ? `<b class="bad">sección no encontrada en ETABS: se usó ${r.sec.b}×${r.sec.h} cm</b>` : esc(r.sec.n)} · se carga en la hoja de VigasPro con Mu, Vu, Tu y la envolvente de ETABS</div>
   <p id="vEst" style="margin:6px 0 10px"></p>
-  <table><tbody><tr><td>Mu sup. izq · med · der (t·m)</td><td class="n">${[1, 3, 5].map((i) => fx(r.mu[i])).join(' · ')}</td></tr><tr><td>Mu inf. izq · med · der (t·m)</td><td class="n">${[0, 2, 4].map((i) => fx(r.mu[i])).join(' · ')}</td></tr><tr><td>Vu gravedad 1.25(CM+CV)</td><td class="n">${fx(r.Vg)} t</td></tr><tr><td>Tu izq · centro · der (t·m)</td><td class="n">${r.tu.map((v) => fx(v)).join(' · ')}</td></tr></tbody></table>
+  <table><tbody><tr><td>Mu sup. izq · med · der (t·m)</td><td class="n">${[1, 3, 5].map((i) => fx(r.mu[i])).join(' · ')}</td></tr><tr><td>Mu inf. izq · med · der (t·m)</td><td class="n">${[0, 2, 4].map((i) => fx(r.mu[i])).join(' · ')}</td></tr><tr><td>Vu gravedad 1.25(CM+CV)</td><td class="n">${fx(r.Vg)} t</td></tr><tr><td>Tu ETABS izq · centro · der (t·m)</td><td class="n">${r.tu.map((v) => fx(v)).join(' · ')}</td></tr><tr><td>Torsión <select id="vTor" style="width:auto;min-height:30px;font-size:13px;padding:2px 6px"><option value="compat" ${modoTorsion(r.key) === 'compat' ? 'selected' : ''}>Compatibilidad</option><option value="equil" ${modoTorsion(r.key) === 'equil' ? 'selected' : ''}>Equilibrio</option></select></td><td class="n">${modoTorsion(r.key) === 'compat' ? `Tu ≤ φTcr = ${fx(r.R.T.phiTcr)} → diseño ${r.tu.map((v) => fx(Math.min(v, r.R.T.phiTcr))).join(' · ')}` : 'Tu completo de ETABS'}</td></tr></tbody></table>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" id="vRecarga">Recargar datos de ETABS</button></div>
   <p class="mute" style="font-size:12.5px;margin:8px 0 0">El armado inicial es la propuesta automática; corrígelo en la hoja (celdas amarillas) y todo se recalcula, igual que en VigasPro.</p>`;
   $('#vRecarga').onclick = () => elegirViga(r.key, true);
+  $('#vTor').onchange = (e) => { cambiarTorsion(r.key, e.target.value); };
   pintarListaVigas();
 }
 
@@ -4688,6 +4698,7 @@ function solucionesViga(r) {
     cands.push({ titulo, detalle, D, ok: !errs.length, info: `${D.b}×${D.h} · sup ${[1, 3, 5].map((i) => armPos(D, i)).join(' / ')} · inf ${[0, 2, 4].map((i) => armPos(D, i)).join(' / ')} · Ø${D.estribo}" ${R.distribucion} · ${fx(mt.total, 1)} kg`, quedan: errs });
   };
   const av = r.R.avisos.join(' ');
+  if (/torsi/i.test(av) && modoTorsion(r.key) === 'equil') prueba('Torsión de compatibilidad (E.060 11.6.2.2)', `Si la viga solo toma torsión porque la losa o las vigas que llegan quieren girar con ella (viga de borde), Tu se reduce a φTcr = ${fx(r.R.T.phiTcr)} t·m. No vale si sostiene un volado.`, (D) => { D.tipoTorsion = 'compatibilidad'; });
   prueba('Armado automático para esta sección', 'Vuelve a proponer corridas y bastones con los Mu de ETABS.', () => {}, true);
   if (/estrib|cortante|Vs|corte/i.test(av)) {
     prueba('Estribos de Ø1/2"', 'Más área por rama: el espaciamiento crece.', (D) => { D.estribo = '1/2'; });
@@ -4731,7 +4742,7 @@ function abrirSoluciones(mod, key) {
   $$('[data-i]', m).forEach((b) => b.addEventListener('click', () => {
     const c = cands[+b.dataset.i]; cerrar();
     if (mod === 'columnas') { S.ov.columnas[key] = c.ov; delete S.cd[key]; const i = S.R.columnas.findIndex((x) => x.key === key); S.R.columnas[i] = disColumna(r, c.ov); delete S.R.columnas[i].okZP; elegirColumna(key); }
-    else if (mod === 'vigas') { S.vd[key] = clon(c.D); const i = S.R.vigas.findIndex((x) => x.key === key); S.R.vigas[i] = disViga(r, {}); elegirViga(key); }
+    else if (mod === 'vigas') { S.ov.vigas[key] = { ...(S.ov.vigas[key] || {}), tor: c.D.tipoTorsion === 'compatibilidad' ? 'compat' : 'equil' }; S.vd[key] = clon(c.D); const i = S.R.vigas.findIndex((x) => x.key === key); S.R.vigas[i] = disViga(r, {}); elegirViga(key); }
     else { S.ov.muros[key] = c.ov; const i = S.R.muros.findIndex((x) => x.key === key); S.R.muros[i] = disMuro(r, c.ov); S.sel.muros = key; renderMod('muros'); }
     navHTML(); aviso(`Aplicado en ${nombre.toLowerCase()} ${r.lab}: ${c.titulo}.`);
   }));
