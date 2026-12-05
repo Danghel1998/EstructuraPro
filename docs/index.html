@@ -139,6 +139,12 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600}
 @media print{body.pv>*:not(main){display:none!important}body.pv main{padding:0;max-width:none}body.pv main>*:not(#v-vigas),body.pv #v-vigas>*:not(.vpw),body.pv .vpw>*:not(#memoria){display:none!important}body.pv #v-vigas,body.pv .vpw,body.pv #memoria{display:block!important;border:0;padding:0}}
 #vKpi,#cKpi{display:flex!important;flex-wrap:wrap;gap:10px 28px}
 .motivo{font-size:11.5px;color:var(--bad);margin-top:3px;max-width:260px;line-height:1.3}
+.solb{border:0;cursor:pointer;font:inherit;font-size:12px;font-weight:600;color:var(--bad)}.solb:hover{background:color-mix(in srgb,var(--bad) 26%,transparent)}
+.solm{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.6);display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;overflow:auto}
+.solc{background:var(--card);color:var(--ink);border-radius:14px;max-width:760px;width:100%;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.solh{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:10px}.solf{display:grid;gap:8px;font-size:14px}
+.soll{display:grid;gap:8px}.soli{display:flex;gap:12px;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13.5px}.soli.ok1{border-color:color-mix(in srgb,var(--ok) 55%,var(--line));background:color-mix(in srgb,var(--ok) 6%,var(--card))}
+.solinfo{font-size:12.5px;margin-top:4px;font-variant-numeric:tabular-nums}.soli .btn{flex:none}
 /* ColumnasPro */
 .cbadges{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px}
 .cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.cgrid figure{margin:0}.cgrid figcaption{font-size:12.5px;color:var(--mute);margin-bottom:4px}
@@ -3502,7 +3508,7 @@ const OPC_COL = DB_COL.flatMap((db) => N_COL.map((n) => ({ n, db, as: n * getInf
 function cabeCol(n, db, b, h, rec) { const { nB, nH } = repartoUniforme(n, b, h); const lib = (lado, k) => (lado - 2 * (rec + 0.95) - db) / (k + 1) - db; return lib(b, nB) >= Math.max(4, 1.5 * db) && lib(h, nH) >= Math.max(4, 1.5 * db); }
 function disColumna(base, ov) {
   const cfg = S.cfg, b = ov.b || base.sec.b, h = ov.h || base.sec.h, Ag = b * h;
-  const dat = (n, db, nr, nrb) => ({ b, h, fc: cfg.fc, fy: cfg.fy, rec: cfg.rec, h_libre: base.hl, modo_armadura: 'uniforme', num_varillas: n, db_long: db, db_est: 0.95, n_ramas: nr, n_ramas_b: nrb, vu_fuente: 'capacidad', combos: base.combos });
+  const dat = (n, db, nr, nrb) => ({ b, h, fc: cfg.fc, fy: cfg.fy, rec: cfg.rec, h_libre: base.hl, modo_armadura: 'uniforme', num_varillas: n, db_long: db, db_est: ov.dbe || 0.95, n_ramas: nr, n_ramas_b: nrb, vu_fuente: ov.vu ? 'manual' : 'capacidad', vu_actuante: ov.vu || 0, combos: base.combos });
   let res = null, pick = null;
   const lista = ov.n ? [{ n: ov.n, db: ov.db }] : OPC_COL.filter((o) => o.as >= 0.01 * Ag - 1e-6 && cabeCol(o.n, o.db, b, h, cfg.rec));
   for (const o of lista) { const r = calcularColumnaLocal(dat(o.n, o.db, ov.nr || 2, ov.nrb || 2)); if (!r.exito) continue; res = r; pick = o; if (r.cumple_flexocompresion) break; }
@@ -3511,7 +3517,7 @@ function disColumna(base, ov) {
   const exigeAsh = cfg.sistema === 'porticos';
   if (exigeAsh && !ov.nr && !res.estribos.cumple_ash) { nr = Math.min(4, res.estribos.ash[0].ramas_nec); nrb = Math.min(4, res.estribos.ash[1].ramas_nec); res = calcularColumnaLocal(dat(pick.n, pick.db, nr, nrb)); }
   const ok = res.cumple_flexocompresion && res.cumple_cuantia && res.estribos.cumple_corte && (!exigeAsh || res.estribos.cumple_ash);
-  return { ...base, b, h, n: pick.n, db: pick.db, nr, nrb, res, ok, ov: !!(ov.b || ov.h || ov.n) };
+  return { ...base, b, h, n: pick.n, db: pick.db, nr, nrb, dbe: ov.dbe || 0.95, vu: ov.vu || 0, res, ok, ov: !!(ov.b || ov.h || ov.n || ov.dbe || ov.vu || ov.nr) };
 }
 function procColumnas() {
   const T = tabla('columnas'); if (!T) return [];
@@ -3527,7 +3533,7 @@ function procColumnas() {
       const o = (c, s) => ({ P: s * (x[c].p || 0), M2: x[c].m2 || 0, M3: x[c].m3 || 0 });
       generarCombinacionesE060(o('CM', -1), o('CV', -1), o('SX', 1), o('SY', 1)).forEach((c) => combos.push({ ...c, nombre: lado + ' ' + c.nombre }));
     }
-    const ends = {}; for (const [lado, x] of [['Inf', st[0]], ['Sup', st.at(-1)]]) { const o = (c, sg) => ({ P: sg * (x[c].p || 0), M2: x[c].m2 || 0, M3: x[c].m3 || 0 }); ends[lado] = { CM: o('CM', -1), CV: o('CV', -1), SX: o('SX', 1), SY: o('SY', 1) }; }
+    const ends = {}; for (const [lado, x] of [['Inf', st[0]], ['Sup', st.at(-1)]]) { const o = (c, sg) => ({ P: sg * (x[c].p || 0), M2: x[c].m2 || 0, M3: x[c].m3 || 0, V2: x[c].v2 || 0, V3: x[c].v3 || 0 }); ends[lado] = { CM: o('CM', -1), CV: o('CV', -1), SX: o('SX', 1), SY: o('SY', 1) }; }
     const base = { key: k, story, lab, un, sec, L, hl: Math.max(0.5, L - cfg.hViga), combos, ends, pmax: Math.max(...combos.map((c) => c.P)) };
     out.push(disColumna(base, S.ov.columnas[k] || {}));
   }
@@ -3865,8 +3871,8 @@ function renderMod(id) {
 }
 function tablaMod(id, L) {
   const fila = (r, cells) => `<tr data-k="${esc(r.key)}" class="${r.key === S.sel[id] ? 'on' : ''}">${cells}</tr>`;
-  if (id === 'vigas') return `<table class="stack"><thead><tr><th>Viga</th><th>Piso</th><th>Sección</th><th class="n">Ln (m)</th><th>Superior izq · med · der</th><th>Inferior izq · med · der</th><th>Estribos</th><th class="n">Acero (kg)</th><th>Estado</th></tr></thead><tbody>${L.map((r) => fila(r, `<td><b>${esc(r.lab)}</b>${r.vp ? ' <span class="mute">(VigasPro)</span>' : ''}</td><td>${esc(r.story)}</td><td>${r.b}×${r.h}${r.sec.sup ? ' <span class="warn">*</span>' : ''}</td><td class="n">${fx(r.ln)}</td><td>${[1, 3, 5].map((i) => armPos(r.D, i)).join(' · ')}</td><td>${[0, 2, 4].map((i) => armPos(r.D, i)).join(' · ')}</td><td>Ø${r.D.estribo}": ${esc(r.R.distribucion)}</td><td class="n">${fx(r.met.total, 1)}</td><td>${pill(r.ok)}${r.ok ? '' : `<div class="motivo">${esc(r.R.avisos.filter((a) => !/Ln\/h/.test(a)).slice(0, 2).join(' · '))}</div>`}</td>`)).join('')}</tbody></table>`;
-  if (id === 'columnas') return `<table class="stack"><thead><tr><th>Columna</th><th>Piso</th><th>Sección</th><th class="n">Pu máx (t)</th><th>Acero longitudinal</th><th class="n">ρ</th><th class="n">Ratio P‑M</th><th>Estribos</th><th>Estado</th></tr></thead><tbody>${L.map((r) => fila(r, S.cd?.[r.key] ? (() => { const c = S.cd[r.key].res; return `<td><b>${esc(r.lab)}</b></td><td>${esc(r.story)}</td><td>${c.b}×${c.h}</td><td class="n">${fx(r.pmax, 1)}</td><td><b>${esc(c.rotulo)}</b> <span class="mute">ColumnasPro · ${c.extremo === 'Sup' ? 'cabeza' : 'pie'}</span></td><td class="n">${fx(c.rho, 2)}%</td><td class="n">${fx(c.ratio)}</td><td>${esc(c.est)}</td><td>${pill(c.ok)}</td>`; })() : r.res ? `<td><b>${esc(r.lab)}</b></td><td>${esc(r.story)}</td><td>${r.b}×${r.h}${r.sec.sup ? ' <span class="warn">*</span>' : ''}</td><td class="n">${fx(r.pmax, 1)}</td><td>${esc(r.res.rotulo_acero)}</td><td class="n">${fx(r.res.ast_usado / (r.b * r.h) * 100, 2)}%</td><td class="n">${fx(r.res.ratio_max)}</td><td>${esc(r.res.estribos.rotulo_estribos)}${r.nr > 2 || r.nrb > 2 ? ` (${r.nr}×${r.nrb} ramas)` : ''}</td><td>${pill(r.ok)}${r.ok ? '' : `<div class="motivo">${[!r.res.cumple_flexocompresion && `Flexocompresión (ratio ${fx(r.res.ratio_max)}) aun con 3% de acero: sección chica`, !r.res.cumple_cuantia && 'Cuantía fuera de 1%–6%', !r.res.estribos.cumple_corte && 'Cortante', S.cfg.sistema === 'porticos' && !r.res.estribos.cumple_ash && 'Confinamiento Ash'].filter(Boolean).join(' · ')}</div>`}</td>` : `<td>${esc(r.lab)}</td><td colspan="8" class="bad">${esc(r.err)}</td>`)).join('')}</tbody></table>`;
+  if (id === 'vigas') return `<table class="stack"><thead><tr><th>Viga</th><th>Piso</th><th>Sección</th><th class="n">Ln (m)</th><th>Superior izq · med · der</th><th>Inferior izq · med · der</th><th>Estribos</th><th class="n">Acero (kg)</th><th>Estado</th></tr></thead><tbody>${L.map((r) => fila(r, `<td><b>${esc(r.lab)}</b>${r.vp ? ' <span class="mute">(VigasPro)</span>' : ''}</td><td>${esc(r.story)}</td><td>${r.b}×${r.h}${r.sec.sup ? ' <span class="warn">*</span>' : ''}</td><td class="n">${fx(r.ln)}</td><td>${[1, 3, 5].map((i) => armPos(r.D, i)).join(' · ')}</td><td>${[0, 2, 4].map((i) => armPos(r.D, i)).join(' · ')}</td><td>Ø${r.D.estribo}": ${esc(r.R.distribucion)}</td><td class="n">${fx(r.met.total, 1)}</td><td>${r.ok ? pill(true) : solBtn(r.key)}${r.ok ? '' : `<div class="motivo">${esc(r.R.avisos.filter((a) => !/Ln\/h/.test(a)).slice(0, 2).join(' · '))}</div>`}</td>`)).join('')}</tbody></table>`;
+  if (id === 'columnas') return `<table class="stack"><thead><tr><th>Columna</th><th>Piso</th><th>Sección</th><th class="n">Pu máx (t)</th><th>Acero longitudinal</th><th class="n">ρ</th><th class="n">Ratio P‑M</th><th>Estribos</th><th>Estado</th></tr></thead><tbody>${L.map((r) => fila(r, S.cd?.[r.key] ? (() => { const c = S.cd[r.key].res; return `<td><b>${esc(r.lab)}</b></td><td>${esc(r.story)}</td><td>${c.b}×${c.h}</td><td class="n">${fx(r.pmax, 1)}</td><td><b>${esc(c.rotulo)}</b> <span class="mute">ColumnasPro · ${c.extremo === 'Sup' ? 'cabeza' : 'pie'}</span></td><td class="n">${fx(c.rho, 2)}%</td><td class="n">${fx(c.ratio)}</td><td>${esc(c.est)}</td><td>${c.ok ? pill(true) : `${solBtn(r.key)}<div class="motivo">${esc((c.fallas || []).join(' · '))}</div>`}</td>`; })() : r.res ? `<td><b>${esc(r.lab)}</b></td><td>${esc(r.story)}</td><td>${r.b}×${r.h}${r.sec.sup ? ' <span class="warn">*</span>' : ''}</td><td class="n">${fx(r.pmax, 1)}</td><td>${esc(r.res.rotulo_acero)}</td><td class="n">${fx(r.res.ast_usado / (r.b * r.h) * 100, 2)}%</td><td class="n">${fx(r.res.ratio_max)}</td><td>${esc(r.res.estribos.rotulo_estribos)}${r.nr > 2 || r.nrb > 2 ? ` (${r.nr}×${r.nrb} ramas)` : ''}</td><td>${r.ok ? pill(true) : solBtn(r.key)}${r.ok ? '' : `<div class="motivo">${[!r.res.cumple_flexocompresion && `Flexocompresión (ratio ${fx(r.res.ratio_max)}) aun con 3% de acero: sección chica`, !r.res.cumple_cuantia && 'Cuantía fuera de 1%–6%', !r.res.estribos.cumple_corte && 'Cortante', S.cfg.sistema === 'porticos' && !r.res.estribos.cumple_ash && 'Confinamiento Ash'].filter(Boolean).join(' · ')}</div>`}</td>` : `<td>${esc(r.lab)}</td><td colspan="8" class="bad">${esc(r.err)}</td>`)).join('')}</tbody></table>`;
   if (id === 'zapatas') {
     const parte = {}; for (const [k, zd] of Object.entries(S.zd || {})) if (zd.tipo !== 'aislada' && zd.c2) parte[zd.c2] = k;
     return `<table class="stack"><thead><tr><th>Zapata</th><th>Columna</th><th class="n">P serv (t)</th><th>Diseño</th><th>Dimensiones (m)</th><th>Acero</th><th class="n">Acero (kg)</th><th>Estado</th></tr></thead><tbody>${L.map((r) => { const zd = S.zd?.[r.key], p = parte[r.key], pz = p && S.R.zapatas.find((z) => z.key === p);
@@ -3876,7 +3882,7 @@ function tablaMod(id, L) {
       return fila(r, `<td><b>${esc(r.lab)}</b></td><td>${esc(r.col || '—')} ${r.sec.b}×${r.sec.h}${r.sec.sup ? ' <span class="warn">*</span>' : ''}</td><td class="n">${fx(r.CM.fz + r.CV.fz, 1)}</td>${c}`); }).join('')}</tbody></table>`;
   }
   if (id === 'vcim') return `<table class="stack"><thead><tr><th>Viga</th><th>Une</th><th class="n">Luz (m)</th><th class="n">b × h (m)</th><th class="n">Mu (t·m)</th><th>Superior</th><th>Inferior</th><th>Lateral por cara</th><th>Estribos Ø3/8"</th><th>Estado</th></tr></thead><tbody>${L.map((r) => fila(r, `<td><b>${esc(r.lab)}</b>${r.zp ? ' <span class="mute">(ZapatasPro)</span>' : ''}</td><td>${esc(r.from)} → ${esc(r.to)}</td><td class="n">${fx(r.S)}</td><td class="n">${fx(r.b)} × ${fx(r.h)}</td><td class="n">${fx(r.Mt, 1)}</td><td>${r.sup}</td><td>${r.inf}</td><td>${r.nl ? `${r.nl}Ø1/2"` : '—'}</td><td>${r.est}</td><td>${pill(r.ok)}</td>`)).join('')}</tbody></table>`;
-  return `<table class="stack"><thead><tr><th>Placa</th><th>Piso</th><th class="n">L × t (m)</th><th class="n">Ratio P‑M</th><th>Núcleos</th><th>Alma vertical</th><th>Alma horizontal</th><th class="n">Vu dis. (t)</th><th>Bordes</th><th>Estado</th></tr></thead><tbody>${L.map((r) => fila(r, `<td><b>${esc(r.lab)}</b></td><td>${esc(r.story)}</td><td class="n">${fx(r.Lm)} × ${fx(r.tm)}${r.sup ? ' <span class="warn">*</span>' : ''}</td><td class="n">${fx(r.rmax)}</td><td>${r.n}Ø${r.id}" c/extremo</td><td>${r.nf === 2 ? '2 capas ' : ''}Ø${r.barW}" @ ${m2s(r.sV)}</td><td>${r.nf === 2 ? '2 capas ' : ''}Ø${r.barW}" @ ${m2s(r.sH)}</td><td class="n">${fx(r.VuD, 1)}</td><td>${r.borde ? '<span class="warn">Confinar</span>' : 'No requiere'}</td><td>${pill(r.ok)}</td>`)).join('')}</tbody></table>`;
+  return `<table class="stack"><thead><tr><th>Placa</th><th>Piso</th><th class="n">L × t (m)</th><th class="n">Ratio P‑M</th><th>Núcleos</th><th>Alma vertical</th><th>Alma horizontal</th><th class="n">Vu dis. (t)</th><th>Bordes</th><th>Estado</th></tr></thead><tbody>${L.map((r) => fila(r, `<td><b>${esc(r.lab)}</b></td><td>${esc(r.story)}</td><td class="n">${fx(r.Lm)} × ${fx(r.tm)}${r.sup ? ' <span class="warn">*</span>' : ''}</td><td class="n">${fx(r.rmax)}</td><td>${r.n}Ø${r.id}" c/extremo</td><td>${r.nf === 2 ? '2 capas ' : ''}Ø${r.barW}" @ ${m2s(r.sV)}</td><td>${r.nf === 2 ? '2 capas ' : ''}Ø${r.barW}" @ ${m2s(r.sH)}</td><td class="n">${fx(r.VuD, 1)}</td><td>${r.borde ? '<span class="warn">Confinar</span>' : 'No requiere'}</td><td>${r.ok ? pill(true) : solBtn(r.key)}</td>`)).join('')}</tbody></table>`;
 }
 function lindHTML() {
   const ps = S.R.zapatas.filter((z) => z.p).map((z) => z.p); if (!ps.length) return '';
@@ -3884,6 +3890,7 @@ function lindHTML() {
   const op = [['x0', 'Eje 1 (X mín)'], ['x1', `Eje ${ux} (X máx)`], ['y0', 'Eje A (Y mín)'], ['y1', `Eje ${String.fromCharCode(64 + uy)} (Y máx)`]];
   return `<div class="card lind"><b>Linderos de propiedad</b><span class="mute">Las zapatas de estos ejes van al ras del lindero y una viga de cimentación toma la excentricidad (viga rígida).</span><div>${op.map(([k, t]) => `<label><input type="checkbox" data-lind="${k}" ${on.has(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div></div>`;
 }
+const solBtn = (k) => `<button class="pill bad solb" data-sol="${esc(k)}" title="Ver soluciones">Revisar ▸</button>`;
 const armPos = (D, i) => D.barras[i].filter((g) => g.n > 0).map(txtG).join('+') || '—';
 
 // ---------- Planta ----------
@@ -4421,7 +4428,7 @@ function pintarListaVigas() {
   $$('#vTabla tbody tr[data-k]').forEach((tr) => tr.addEventListener('click', () => { elegirViga(tr.dataset.k); $('#vSel').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }));
   dibujarPlanta('vigas', L, $('#vPlan'));
   const r = S.R.vigas.find((x) => x.key === S.sel.vigas);
-  if (r) $('#vEst').innerHTML = `${pill(r.ok)} ${r.b}×${r.h} cm · Ln ${fx(r.ln)} m · ${fx(r.met.total, 1)} kg${S.vd[r.key] ? ' · editada' : ''}`;
+  if (r) $('#vEst').innerHTML = `${r.ok ? pill(true) : solBtn(r.key)} ${r.b}×${r.h} cm · Ln ${fx(r.ln)} m · ${fx(r.met.total, 1)} kg${S.vd[r.key] ? ' · editada' : ''}`;
 }
 function renderVigasPro(soloLista) {
   const sec = $('#v-vigas'), all = S.R.vigas;
@@ -4472,7 +4479,7 @@ function valoresColumna(r, extremo) {
     'etabs-cm-p': f(e.CM.P), 'etabs-cm-m2': f(e.CM.M2), 'etabs-cm-m3': f(e.CM.M3), 'etabs-cv-p': f(e.CV.P), 'etabs-cv-m2': f(e.CV.M2), 'etabs-cv-m3': f(e.CV.M3),
     'etabs-sx-p': f(e.SX.P), 'etabs-sx-m2': f(e.SX.M2), 'etabs-sx-m3': f(e.SX.M3), 'etabs-sy-p': f(e.SY.P), 'etabs-sy-m2': f(e.SY.M2), 'etabs-sy-m3': f(e.SY.M3),
     'col-modo-armadura': 'uniforme', 'col-nvar': String(r.n || 8), 'col-diam-var': String(r.db || 1.59), 'col-diam-esq': '1.91', 'col-nb': '2', 'col-diam-b': '1.59', 'col-nh': '0', 'col-diam-h': '1.59',
-    'col-diam-est': '0.95', 'col-nramas': String(r.nr || 2), 'col-nramas-b': String(r.nrb || 2), 'col-vu-fuente': 'capacidad', 'col-vu': '0', _extremo: extremo };
+    'col-diam-est': String(r.dbe || 0.95), 'col-nramas': String(r.nr || 2), 'col-nramas-b': String(r.nrb || 2), 'col-vu-fuente': r.vu ? 'manual' : 'capacidad', 'col-vu': String(+(r.vu || 0).toFixed(2)), _extremo: extremo };
 }
 function extremoRige(r) { const c = r.res?.combos_e060; if (!c?.length) return 'Inf'; const m = c.reduce((a, b) => (b.ratio > a.ratio ? b : a)); return /^Sup/.test(m.nombre) ? 'Sup' : 'Inf'; }
 function leerFormC() { const o = {}; $$('#cForm [id]').forEach((el) => { if (el.matches('input,select')) o[el.id] = el.value; }); o._extremo = $('#cExt')?.value || 'Inf'; return o; }
@@ -4482,7 +4489,8 @@ async function calcularC(key) {
   await CPRO.calcularColumna();
   const res = CPRO.res, r = S.R.columnas.find((x) => x.key === key); if (!res || !r) return;
   const est = res.estribos, ok = res.cumple_flexocompresion && res.cumple_cuantia && est.cumple_corte && (S.cfg.sistema !== 'porticos' || est.cumple_ash !== false);
-  S.cd[key] = { vals: leerFormC(), res: { rotulo: res.rotulo_acero, ratio: res.ratio_max, ok, est: est.rotulo_estribos, rho: res.ast_usado / res.ag * 100, b: res.input_data.b, h: res.input_data.h, extremo: $('#cExt').value } };
+  const fallas = [!res.cumple_flexocompresion && `Flexocompresión (ratio ${fx(res.ratio_max)})`, !res.cumple_cuantia && 'Cuantía fuera de 1%–6%', !est.cumple_corte && 'Cortante', S.cfg.sistema === 'porticos' && est.cumple_ash === false && 'Confinamiento Ash'].filter(Boolean);
+  S.cd[key] = { vals: leerFormC(), res: { rotulo: res.rotulo_acero, ratio: res.ratio_max, ok, est: est.rotulo_estribos, rho: res.ast_usado / res.ag * 100, b: res.input_data.b, h: res.input_data.h, extremo: $('#cExt').value, fallas } };
   r.okZP = ok;
   if (VC.cView === '3d' && CPRO.hay3D) CPRO.update3DModel(res.input_data.b, res.input_data.h, res.input_data.h_libre, res.input_data, res.estribos);
   pintarListaCols(); navHTML();
@@ -4502,7 +4510,7 @@ function pintarListaCols() {
   $$('#cTabla tbody tr[data-k]').forEach((tr) => tr.addEventListener('click', () => { elegirColumna(tr.dataset.k); $('#cSel').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }));
   dibujarPlanta('columnas', L, $('#cPlan'));
   const cd = S.cd[S.sel.columnas];
-  if (cd) $('#cEst').innerHTML = `${pill(cd.res.ok)} ${esc(cd.res.rotulo)} · ρ ${fx(cd.res.rho)}% · ratio ${fx(cd.res.ratio)} · ${esc(cd.res.est)}`;
+  if (cd) $('#cEst').innerHTML = `${cd.res.ok ? pill(true) : solBtn(S.sel.columnas)} ${esc(cd.res.rotulo)} · ρ ${fx(cd.res.rho)}% · ratio ${fx(cd.res.ratio)} · ${esc(cd.res.est)}`;
   const res = CPRO.res; if (cd && res && S.cfg.sistema !== 'porticos' && res.estribos.cumple_ash === false && cd.res.ok) $('#cEst').innerHTML += '<br><small class="mute">ColumnasPro marca el confinamiento Ash, que la E.060 exige solo en pórticos (21.6.4); en sistema de muros/dual no se considera falla.</small>';
 }
 function vistaC(v) {
@@ -4604,6 +4612,111 @@ function ampliarDibujo(svg) {
   const esc1 = (e) => { if (e.key === 'Escape') cerrar(); };
   m.querySelector('button').onclick = cerrar; m.addEventListener('click', (e) => { if (e.target === m) cerrar(); }); document.addEventListener('keydown', esc1);
 }
+
+// ===================== «Revisar»: qué falla y qué podemos hacer =====================
+const BAR_EST = { 0.95: '3/8"', 1.27: '1/2"' };
+function vuAnalisisCol(r) {
+  let v = 0;
+  for (const e of Object.values(r.ends || {})) for (const k of ['V2', 'V3']) v = Math.max(v, 1.25 * Math.abs((e.CM[k] || 0) + (e.CV[k] || 0)) + 2.5 * Math.abs(e.SX[k] || 0), 1.25 * Math.abs((e.CM[k] || 0) + (e.CV[k] || 0)) + 2.5 * Math.abs(e.SY[k] || 0));
+  return +v.toFixed(2);
+}
+function fallasColumna(r) {
+  const cd = S.cd[r.key]; if (cd && !cd.res.ok) return cd.res.fallas || [];
+  if (!r.res) return [r.err || 'Sin armado posible'];
+  return [!r.res.cumple_flexocompresion && `Flexocompresión (ratio ${fx(r.res.ratio_max)})`, !r.res.cumple_cuantia && 'Cuantía fuera de 1%–6%', !r.res.estribos.cumple_corte && 'Cortante', S.cfg.sistema === 'porticos' && !r.res.estribos.cumple_ash && 'Confinamiento Ash'].filter(Boolean);
+}
+const EXPLICA = {
+  'Flexocompresión': 'La sección no resiste la combinación de carga axial y momentos aun con el acero máximo que entra. Hay que dar más sección (o más resistencia de concreto).',
+  'Cuantía': 'El acero está fuera del rango de 1 % a 6 % de la sección que exige la E.060 (21.6.3.1).',
+  'Cortante': 'La fuerza cortante de diseño (por capacidad: 2·Mpr/hn, con el acero colocado) supera lo que dan el concreto y los estribos aun al espaciamiento mínimo.',
+  'Confinamiento Ash': 'El área de estribos de confinamiento no llega al mínimo Ash de pórticos especiales.',
+};
+function solucionesColumna(r) {
+  const base = r, ov0 = S.ov.columnas[r.key] || {}, cands = [];
+  const prueba = (titulo, detalle, ov) => { const x = disColumna(base, { ...ov0, ...ov }); cands.push({ titulo, detalle, ov: { ...ov0, ...ov }, x, ok: x.ok, info: x.res ? `${x.b}×${x.h} · ${x.res.rotulo_acero} · ${x.res.estribos.rotulo_estribos}${x.nr > 2 || x.nrb > 2 ? ` · ${x.nr}×${x.nrb} ramas` : ''}` : (x.err || '') }); };
+  const f = fallasColumna(r).join(' ');
+  if (/Cortante|Ash/.test(f)) {
+    prueba('Estribos de 3 ramas en cada dirección', 'Agrega una rama interior (gancho o estribo) en cada dirección.', { nr: 3, nrb: 3, n: r.n, db: r.db });
+    prueba('Estribos de 4 ramas en cada dirección', 'Dos estribos cerrados superpuestos o un estribo con dos ganchos.', { nr: 4, nrb: 4, n: r.n, db: r.db });
+    prueba('Estribos de Ø1/2"', 'Aumenta el área de cada rama de 0.71 a 1.29 cm².', { dbe: 1.27, n: r.n, db: r.db });
+    prueba('Estribos Ø1/2" con 3 ramas', 'Combina diámetro mayor y rama adicional.', { dbe: 1.27, nr: 3, nrb: 3, n: r.n, db: r.db });
+    if (S.cfg.sistema !== 'porticos') { const vu = vuAnalisisCol(r); if (vu > 0) prueba(`Vu del análisis amplificado: 1.25(CM+CV) + 2.5·S = ${fx(vu)} t`, 'La E.060 21.4.3 permite, en sistemas de muros o duales tipo I, diseñar con el menor entre el cortante por capacidad y el del análisis con el sismo ×2.5.', { vu, n: r.n, db: r.db }); }
+  }
+  if (/Flexocompresión|Cuantía/.test(f) || !r.res) {
+    prueba('Armado automático (busca de nuevo el acero)', 'Recalcula el acero mínimo que cumple para esta sección.', { n: undefined, db: undefined });
+    prueba(`Sección ${r.b}×${r.h + 10} (h + 10 cm)`, 'Más peralte en la dirección de M3.', { h: r.h + 10, n: undefined, db: undefined });
+    prueba(`Sección ${r.b + 10}×${r.h} (b + 10 cm)`, 'Más ancho en la dirección de M2.', { b: r.b + 10, n: undefined, db: undefined });
+    prueba(`Sección ${r.b + 10}×${r.h + 10}`, 'Más sección en ambas direcciones.', { b: r.b + 10, h: r.h + 10, n: undefined, db: undefined });
+  }
+  if (!cands.length) prueba('Armado automático', 'Recalcula el diseño desde cero.', {});
+  return cands;
+}
+function solucionesViga(r) {
+  const D0 = clon(S.vd[r.key] || r.D), cands = [];
+  const prueba = (titulo, detalle, fn, autoBarras) => {
+    const D = clon(D0); fn(D);
+    if (autoBarras) D.barras = autoBarrasViga(D.mu, D.b, D.h, { ...S.cfg, fc: D.fc, fy: D.fy });
+    let R = calcular(D);
+    if (autoBarras) for (let it = 0; it < 4; it++) { let c = false; if (!R.caraIzq) { D.barras[0][1].n++; c = true; } if (!R.caraDer) { D.barras[4][1].n++; c = true; } R.cuarto.forEach((ok, i) => { if (!ok) { D.barras[i][1].n++; c = true; } }); if (!c) break; R = calcular(D); }
+    if (R.T.hay && R.T.latReq > 0 && !(D.lat?.n > 0)) { D.lat = { n: 2 * Math.ceil(R.T.latReq / (2 * BARS['1/2'].a)), id: '1/2' }; R = calcular(D); }
+    const errs = R.avisos.filter((a) => !/Ln\/h/.test(a)), mt = metrado(D, R);
+    cands.push({ titulo, detalle, D, ok: !errs.length, info: `${D.b}×${D.h} · sup ${[1, 3, 5].map((i) => armPos(D, i)).join(' / ')} · inf ${[0, 2, 4].map((i) => armPos(D, i)).join(' / ')} · Ø${D.estribo}" ${R.distribucion} · ${fx(mt.total, 1)} kg`, quedan: errs });
+  };
+  const av = r.R.avisos.join(' ');
+  prueba('Armado automático para esta sección', 'Vuelve a proponer corridas y bastones con los Mu de ETABS.', () => {}, true);
+  if (/estrib|cortante|Vs|corte/i.test(av)) {
+    prueba('Estribos de Ø1/2"', 'Más área por rama: el espaciamiento crece.', (D) => { D.estribo = '1/2'; });
+    prueba('Estribos de 3 ramas', 'Agrega una rama interior.', (D) => { D.ramas = 3; });
+  }
+  if (/ancho|entra|capa/i.test(av)) prueba('Acero en dos capas', 'Si las barras no entran en el ancho, se reparten en dos capas.', (D) => { D.capas = 2; });
+  prueba(`Peralte h = ${D0.h + 5} cm`, 'Más brazo de palanca: menos acero y más resistencia al corte.', (D) => { D.h = D0.h + 5; }, true);
+  prueba(`Peralte h = ${D0.h + 10} cm`, 'Más brazo de palanca: menos acero y más resistencia al corte.', (D) => { D.h = D0.h + 10; }, true);
+  prueba(`Ancho b = ${D0.b + 5} cm`, 'Más espacio para las barras y más resistencia al corte.', (D) => { D.b = D0.b + 5; }, true);
+  return cands;
+}
+function solucionesMuro(r) {
+  const ov0 = S.ov.muros[r.key] || {}, cands = [];
+  const prueba = (titulo, detalle, ov) => { const x = disMuro(r, { ...ov0, ...ov }); cands.push({ titulo, detalle, ov: { ...ov0, ...ov }, ok: x.ok, info: `${fx(x.Lm)} × ${fx(x.tm)} m · núcleos ${x.n}Ø${x.id}" · alma Ø${x.barW}" @ ${m2s(x.sV)} / @ ${m2s(x.sH)} · ratio ${fx(x.rmax)}` }); };
+  prueba('Núcleos automáticos', 'Busca de nuevo el acero de los extremos.', { cab: undefined });
+  prueba(`Espesor t = ${fx(r.tm + 0.05)} m`, 'Más área de concreto para corte y flexocompresión.', { t: r.tm + 0.05, cab: undefined });
+  prueba(`Longitud L = ${fx(r.Lm + 0.25)} m`, 'Más brazo para el momento en el plano.', { L: r.Lm + 0.25, cab: undefined });
+  return cands;
+}
+function abrirSoluciones(mod, key) {
+  const r = S.R[mod].find((x) => x.key === key); if (!r) return;
+  let fallas, cands;
+  if (mod === 'columnas') { fallas = fallasColumna(r); cands = solucionesColumna(r); }
+  else if (mod === 'vigas') { fallas = r.R.avisos.filter((a) => !/Ln\/h/.test(a)); cands = solucionesViga(r); }
+  else { fallas = [r.rmax > 1 && `Flexocompresión en el plano (ratio ${fx(r.rmax)})`, !r.okV && 'Cortante mayor que el máximo de la sección'].filter(Boolean); cands = solucionesMuro(r); }
+  cands.sort((a, b) => b.ok - a.ok);
+  const nombre = { columnas: 'Columna', vigas: 'Viga', muros: 'Placa' }[mod];
+  const m = document.createElement('div'); m.className = 'solm';
+  m.innerHTML = `<div class="solc" role="dialog" aria-label="Soluciones"><div class="solh"><div><h3>${nombre} ${esc(r.lab)} · ${esc(r.story)}</h3><div class="mute" style="font-size:13px">Qué falla y qué podemos hacer</div></div><button class="btn" data-x>Cerrar</button></div>
+  <div class="solf">${fallas.map((f) => { const k = Object.keys(EXPLICA).find((x) => f.startsWith(x)); return `<div><b class="bad">✗ ${esc(f)}</b>${k ? `<div class="mute">${EXPLICA[k]}</div>` : ''}</div>`; }).join('') || '<div class="mute">Sin fallas registradas.</div>'}</div>
+  <h3 style="margin:14px 0 6px;font-size:15px">Soluciones probadas con el mismo cálculo</h3>
+  <div class="soll">${cands.map((c, i) => `<div class="soli ${c.ok ? 'ok1' : ''}"><div><b>${esc(c.titulo)}</b> ${pill(c.ok, c.ok ? 'Cumple' : 'Aún no cumple')}<div class="mute">${esc(c.detalle)}</div><div class="solinfo">${esc(c.info)}${c.quedan?.length ? `<br><span class="bad">${esc(c.quedan.slice(0, 2).join(' · '))}</span>` : ''}</div></div><button class="btn ${c.ok ? 'pri' : ''}" data-i="${i}">Aplicar</button></div>`).join('')}</div>
+  <p class="mute" style="font-size:12.5px;margin:12px 0 0">Aplicar cambia solo este elemento. Si cambias la sección, recuerda actualizarla también en el modelo de ETABS y volver a analizar.</p>
+  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn" data-ed>Editar a mano</button></div></div>`;
+  document.body.appendChild(m);
+  const cerrar = () => { m.remove(); document.removeEventListener('keydown', ek); };
+  const ek = (e) => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', ek);
+  m.addEventListener('click', (e) => { if (e.target === m || e.target.dataset.x !== undefined) cerrar(); });
+  m.querySelector('[data-ed]').onclick = () => { cerrar(); if (mod === 'columnas') elegirColumna(key); else if (mod === 'vigas') elegirViga(key); else { S.sel.muros = key; renderMod('muros'); } };
+  $$('[data-i]', m).forEach((b) => b.addEventListener('click', () => {
+    const c = cands[+b.dataset.i]; cerrar();
+    if (mod === 'columnas') { S.ov.columnas[key] = c.ov; delete S.cd[key]; const i = S.R.columnas.findIndex((x) => x.key === key); S.R.columnas[i] = disColumna(r, c.ov); delete S.R.columnas[i].okZP; elegirColumna(key); }
+    else if (mod === 'vigas') { S.vd[key] = clon(c.D); const i = S.R.vigas.findIndex((x) => x.key === key); S.R.vigas[i] = disViga(r, {}); elegirViga(key); }
+    else { S.ov.muros[key] = c.ov; const i = S.R.muros.findIndex((x) => x.key === key); S.R.muros[i] = disMuro(r, c.ov); S.sel.muros = key; renderMod('muros'); }
+    navHTML(); aviso(`Aplicado en ${nombre.toLowerCase()} ${r.lab}: ${c.titulo}.`);
+  }));
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sol]'); if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const sec = b.closest('section.view'); const mod = sec ? sec.id.replace('v-', '') : '';
+  if (['columnas', 'vigas', 'muros'].includes(mod)) abrirSoluciones(mod, b.dataset.sol);
+}, true);
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------
 function modeloEjemplo() {
