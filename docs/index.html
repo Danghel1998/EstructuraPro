@@ -33,6 +33,21 @@ tbody tr[data-k]{cursor:pointer}tbody tr[data-k]:hover{background:color-mix(in s
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--mute)}.stack td:empty{display:none}}
 @media print{header .acts,nav,.noprint{display:none!important}body{background:#fff;color:#000}.view{display:block!important}.card{border:0;padding:0}}
+
+/* panel lateral del modelo */
+body.mdl{padding-right:var(--mw,42vw)}
+#mdl{display:none;position:fixed;top:0;right:0;bottom:0;width:var(--mw,42vw);background:var(--card);border-left:1px solid var(--line);z-index:60;flex-direction:column;box-shadow:-6px 0 18px #0002}
+body.mdl #mdl{display:flex}
+.mgrip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:2}.mgrip:hover{background:color-mix(in srgb,var(--sel) 30%,transparent)}
+.mhead,.mbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}.mhead .sp,.mih .sp{flex:1}
+.btn.sm{min-height:32px;padding:4px 10px;font-size:13px}#bModelo.on{background:var(--sel);color:#fff;border-color:var(--sel)}
+.mbar label{display:flex;gap:6px;align-items:center;font-size:13px}.mbar select{width:auto;min-height:32px;font-size:13px}.mchk{display:flex;gap:10px;flex-wrap:wrap}.mchk input{width:auto;min-height:0}
+.mview{position:relative;flex:1;min-height:200px}#m3d{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}#m3d canvas{display:block}
+.mtip{position:absolute;display:none;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:3px 8px;border-radius:5px;white-space:nowrap}
+.mleg{padding:8px 12px;border-top:1px solid var(--line);font-size:12.5px;display:flex;flex-wrap:wrap;gap:4px 12px;max-height:110px;overflow:auto}.mleg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}.mcnt{flex-basis:100%}
+.minfo{padding:8px 12px 12px;border-top:1px solid var(--line);max-height:38vh;overflow:auto;font-size:13px}.minfo th{width:40%}.mih{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+@media (max-width:900px){body.mdl{padding-right:0}#mdl{width:100vw!important;top:auto;height:70vh}}
+@media print{#mdl{display:none!important}body.mdl{padding-right:0}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -55,6 +70,7 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
     <label class="btn pri" for="fxls" tabindex="0">Cargar Excel de ETABS</label><input id="fxls" type="file" accept=".xlsx,.xls" hidden>
     <button class="btn" id="bLive">Leer de ETABS en vivo</button>
     <button class="btn" id="bDemo">Modelo de ejemplo</button>
+    <button class="btn" id="bModelo" title="Ver el modelo de ETABS en 3D al costado">Ver modelo 3D</button>
   </div>
 </header>
 <nav id="nav"></nav>
@@ -3313,8 +3329,9 @@ const TK = {
   asig: [['frame assignments', 'section'], ['frame assign', 'sect'], ['frame assignments', 'summary']], rect: [['concrete rectangular'], ['conc rect'], ['concrete rect'], ['concrete', 'rect']],
   pts: [['point object connectivity'], ['point connectivity'], ['point obj']], vcon: [['beam object connectivity'], ['beam connectivity']], ccon: [['column object connectivity'], ['column connectivity']],
   pisos: [['story definitions'], ['story data']],
+  wcon: [['wall object connectivity'], ['wall connectivity']], fcon: [['floor object connectivity'], ['floor connectivity']], pierLab: [['area assignments', 'pier']],
 };
-const TNOM = { vigas: 'Element Forces – Beams', columnas: 'Element Forces – Columns', reac: 'Joint Reactions', pier: 'Pier Forces', pierProp: 'Pier Section Properties', asig: 'Frame Assignments – Section Properties', rect: 'Frame Sections – Concrete Rectangular', pts: 'Point Object Connectivity', vcon: 'Beam Object Connectivity', ccon: 'Column Object Connectivity', pisos: 'Story Definitions' };
+const TNOM = { vigas: 'Element Forces – Beams', columnas: 'Element Forces – Columns', reac: 'Joint Reactions', pier: 'Pier Forces', pierProp: 'Pier Section Properties', asig: 'Frame Assignments – Section Properties', rect: 'Frame Sections – Concrete Rectangular', pts: 'Point Object Connectivity', vcon: 'Beam Object Connectivity', ccon: 'Column Object Connectivity', pisos: 'Story Definitions', wcon: 'Wall Object Connectivity (modelo 3D)', fcon: 'Floor Object Connectivity (modelo 3D)', pierLab: 'Area Assignments – Pier Labels (modelo 3D)' };
 function tabla(id) { const ns = Object.keys(S.T); for (const kw of TK[id]) { const n = ns.find((x) => kw.every((k) => x.toLowerCase().includes(k))); if (n) return S.T[n]; } return null; }
 
 const FU = { tonf: 1, ton: 1, t: 1, kn: 1 / 9.80665, kgf: 0.001, kg: 0.001, n: 1 / 9806.65, kip: 0.45359, lb: 0.00045359, m: 1, cm: 0.01, mm: 0.001, ft: 0.3048, in: 0.0254 };
@@ -4724,6 +4741,206 @@ document.addEventListener('click', (e) => {
   const sec = b.closest('section.view'); const mod = sec ? sec.id.replace('v-', '') : '';
   if (['columnas', 'vigas', 'muros'].includes(mod)) abrirSoluciones(mod, b.dataset.sol);
 }, true);
+
+// ===================== Panel lateral: modelo ETABS en 3D =====================
+const MD = { abierto: false, listo: false, piso: '', ver: { col: true, vig: true, mur: true, los: false, zap: true }, modo: 'estado', sel: null, objs: [] };
+
+function cargarThree() {
+  if (window.THREE && THREE.OrbitControls) return Promise.resolve();
+  const sc = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+  return sc('vendor/three-r128.min.js').then(() => sc('vendor/OrbitControls-r128.js'));
+}
+
+// ---- geometría extra: muros y losas (tablas de áreas) ----
+function tablaN(...kws) { const n = Object.keys(S.T).find((x) => kws.every((k) => x.toLowerCase().includes(k))); return n ? S.T[n] : null; }
+function areasModelo() {
+  const pts = (r) => { const o = []; for (let i = 1; i <= 64; i++) { const p = gv(r, 'uniquept' + i, 'pt' + i, 'point' + i); if (p === undefined || p === null || p === '') { if (i > 4) break; continue; } o.push(String(p)); } return o; };
+  const pier = {}; for (const r of tablaN('area assignments', 'pier') || []) { const u = String(gv(r, 'uniquename') ?? ''); const p = String(gv(r, 'piername', 'pier', 'label') ?? ''); if (u && p && !/none/i.test(p)) pier[u] = p; }
+  const esp = {}; for (const r of tablaN('wall property', 'definition') || []) { const n = String(gv(r, 'name') ?? ''), t = num(gv(r, 'thickness')); if (n && t > 0) esp[n] = toCm(t) / 100; }
+  const asg = {}; for (const r of tablaN('area assignments', 'section') || []) { const u = String(gv(r, 'uniquename') ?? ''), s = String(gv(r, 'section', 'sectionproperty', 'property') ?? ''); if (u && s) asg[u] = s; }
+  const W = [], F = [];
+  for (const r of tablaN('wall object connectivity') || tablaN('wall connectivity') || []) { const u = String(gv(r, 'uniquename') ?? ''); W.push({ un: u, st: String(r.story ?? ''), lab: String(gv(r, 'wallbay', 'label', 'wall') ?? u), p: pts(r), pier: pier[u] || '', sec: asg[u] || '', t: esp[asg[u]] || 0 }); }
+  for (const r of tablaN('floor object connectivity') || tablaN('floor connectivity') || []) { const u = String(gv(r, 'uniquename') ?? ''); F.push({ un: u, st: String(r.story ?? ''), lab: String(gv(r, 'floorbay', 'label', 'floor') ?? u), p: pts(r), sec: asg[u] || '' }); }
+  return { W, F };
+}
+
+// ---- estado de diseño de cada elemento ----
+function estadoDe(mod, key) {
+  const r = (S.R[mod] || []).find((x) => x.key === key); if (!r) return { r: null, est: 'nd' };
+  const ok = mod === 'columnas' && S.cd?.[key] ? S.cd[key].res.ok : (r.okZP ?? r.ok);
+  return { r, est: r.sec?.sup || r.sup ? 'sup' : ok ? 'ok' : 'bad' };
+}
+function colorCSS(v) { const d = document.createElement('i'); d.style.color = `var(${v})`; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return new THREE.Color(c); }
+const PAL = ['#3b82f6', '#f59e0b', '#10b981', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#6366f1', '#14b8a6', '#a855f7'];
+
+// ---- construcción de la lista de elementos ----
+function elementosModelo() {
+  const G = S.geo, SEC = secciones(), L = [], A = areasModelo();
+  const byUn = (lst) => { const m = {}; for (const r of lst) if (r.un) m[r.un] = r; return m; };
+  const RV = byUn(S.R.vigas), RC = byUn(S.R.columnas);
+  for (const [u, c] of Object.entries(G.C || {})) {
+    const a = G.P[c.i], b = G.P[c.j]; if (!a || !b) continue;
+    const k = RC[u]?.key || c.st + '|' + c.lab, e = estadoDe('columnas', k);
+    const sn = SEC.asg['u' + u] || SEC.asg[c.st + '|' + c.lab] || '', d = dimSec(sn, SEC, { b: 30, h: 50 });
+    L.push({ t: 'col', mod: 'columnas', key: k, un: u, st: c.st, lab: c.lab, a, b, sec: d, est: e.est, r: e.r });
+  }
+  for (const [u, v] of Object.entries(G.V || {})) {
+    const a = G.P[v.i], b = G.P[v.j]; if (!a || !b) continue;
+    const k = RV[u]?.key || v.st + '|' + v.lab, e = estadoDe('vigas', k);
+    const sn = SEC.asg['u' + u] || SEC.asg[v.st + '|' + v.lab] || '', d = dimSec(sn, SEC, { b: 25, h: 50 });
+    L.push({ t: 'vig', mod: 'vigas', key: k, un: u, st: v.st, lab: v.lab, a, b, sec: d, est: e.est, r: e.r });
+  }
+  for (const w of A.W) {
+    const P = w.p.map((p) => G.P[p]).filter(Boolean); if (P.length < 3) continue;
+    const k = w.st + '|' + w.pier, e = w.pier ? estadoDe('muros', k) : { r: null, est: 'nd' };
+    const t = w.t || e.r?.tm || 0.2;
+    L.push({ t: 'mur', mod: 'muros', key: k, un: w.un, st: w.st, lab: w.pier || w.lab, P, sec: { n: w.sec || (w.t ? '' : 'espesor no leído'), b: Math.round(t * 100), h: 0, sup: !w.t && !e.r }, esp: t, est: e.est, r: e.r, pier: w.pier });
+  }
+  for (const f of A.F) { const P = f.p.map((p) => G.P[p]).filter(Boolean); if (P.length >= 3) L.push({ t: 'los', mod: '', key: f.un, un: f.un, st: f.st, lab: f.lab, P, sec: { n: f.sec }, est: 'nd' }); }
+  for (const z of S.R.zapatas) if (z.p && z.L) L.push({ t: 'zap', mod: 'zapatas', key: z.key, un: z.key, st: 'Base', lab: z.lab, a: z.p, z, sec: { n: `${fx(z.L)}×${fx(z.B)} m`, b: 0, h: 0 }, est: estadoDe('zapatas', z.key).est, r: z });
+  return { L, nW: A.W.length, nF: A.F.length };
+}
+
+// ---- interfaz del panel ----
+function abrirModelo(on) {
+  MD.abierto = on ?? !MD.abierto;
+  document.body.classList.toggle('mdl', MD.abierto);
+  $('#bModelo').classList.toggle('on', MD.abierto);
+  if (!MD.abierto) return;
+  if (!$('#mdl')) {
+    const d = document.createElement('aside'); d.id = 'mdl';
+    d.innerHTML = `<div class="mgrip" title="Arrastra para cambiar el ancho"></div>
+      <div class="mhead"><h3>Modelo ETABS</h3><span class="sp"></span><button class="btn sm" data-mv="3d">3D</button><button class="btn sm" data-mv="top">Planta</button><button class="btn sm" data-mv="x">Elev. X</button><button class="btn sm" data-mv="y">Elev. Y</button><button class="btn sm" id="mCerrar" aria-label="Cerrar">✕</button></div>
+      <div class="mbar"><label>Piso <select id="mPiso"></select></label><label>Color <select id="mModo"><option value="estado">Estado del diseño</option><option value="seccion">Por sección</option></select></label>
+      <span class="mchk">${[['col', 'Columnas'], ['vig', 'Vigas'], ['mur', 'Muros'], ['los', 'Losas'], ['zap', 'Zapatas']].map(([k, t]) => `<label><input type="checkbox" data-mt="${k}" ${MD.ver[k] ? 'checked' : ''}> ${t}</label>`).join('')}</span></div>
+      <div class="mview"><div id="m3d"></div><div class="mtip" id="mTip"></div></div>
+      <div class="mleg" id="mLeg"></div><div class="minfo" id="mInfo"></div>`;
+    document.body.appendChild(d);
+    d.addEventListener('click', (e) => { const v = e.target.dataset.mv; if (v) vistaModelo(v); if (e.target.id === 'mCerrar') abrirModelo(false); const go = e.target.dataset.mgo; if (go) irADiseno(go); });
+    d.addEventListener('change', (e) => { if (e.target.id === 'mPiso') { MD.piso = e.target.value; pintarModelo(); } else if (e.target.id === 'mModo') { MD.modo = e.target.value; pintarModelo(); } else if (e.target.dataset.mt) { MD.ver[e.target.dataset.mt] = e.target.checked; pintarModelo(); } });
+    const g = $('.mgrip', d); g.addEventListener('pointerdown', (e) => { g.setPointerCapture(e.pointerId); const mv = (ev) => { const w = Math.min(Math.max(320, innerWidth - ev.clientX), innerWidth * 0.75); document.body.style.setProperty('--mw', w + 'px'); MD.redim?.(); }; g.addEventListener('pointermove', mv); g.addEventListener('pointerup', () => { g.removeEventListener('pointermove', mv); try { localStorage.setItem('epro_mw', document.body.style.getPropertyValue('--mw')); } catch (er) {} }, { once: true }); });
+  }
+  $('#m3d').textContent = 'Cargando vista 3D…';
+  cargarThree().then(() => { iniciarEscena(); construirModelo(); }).catch(() => { $('#m3d').textContent = 'No se pudo cargar la librería 3D.'; });
+}
+
+function iniciarEscena() {
+  if (MD.listo) { MD.redim(); return; }
+  const box = $('#m3d'); box.textContent = '';
+  const R = new THREE.WebGLRenderer({ antialias: true, alpha: true }); R.setPixelRatio(Math.min(2, devicePixelRatio)); box.appendChild(R.domElement);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.05, 5000), ctl = new THREE.OrbitControls(cam, R.domElement);
+  ctl.enableDamping = true; ctl.dampingFactor = 0.12; ctl.screenSpacePanning = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 0.85)); const dl = new THREE.DirectionalLight(0xffffff, 0.55); dl.position.set(1, 2, 1.5); scene.add(dl);
+  const grupo = new THREE.Group(); scene.add(grupo);
+  Object.assign(MD, { R, scene, cam, ctl, grupo, listo: true });
+  MD.redim = () => { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; R.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  new ResizeObserver(() => MD.redim()).observe(box); MD.redim();
+  const ray = new THREE.Raycaster(), m = new THREE.Vector2();
+  const pick = (e) => { const b = R.domElement.getBoundingClientRect(); m.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1); ray.setFromCamera(m, cam); const h = ray.intersectObjects(MD.objs.filter((o) => o.visible), false)[0]; return h ? h.object.userData.el : null; };
+  let down = null;
+  R.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+  R.domElement.addEventListener('pointerup', (e) => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5) { const el = pick(e); MD.sel = el; infoModelo(el); pintarModelo(true); } down = null; });
+  R.domElement.addEventListener('pointermove', (e) => { const el = pick(e), t = $('#mTip'); if (!el) { t.style.display = 'none'; R.domElement.style.cursor = ''; return; } R.domElement.style.cursor = 'pointer'; const b = box.getBoundingClientRect(); t.style.display = 'block'; t.style.left = (e.clientX - b.left + 12) + 'px'; t.style.top = (e.clientY - b.top + 12) + 'px'; t.textContent = `${{ col: 'Columna', vig: 'Viga', mur: 'Muro', los: 'Losa', zap: 'Zapata' }[el.t]} ${el.lab} · ${el.st}${el.sec?.n ? ' · ' + el.sec.n : ''}`; });
+  R.domElement.addEventListener('pointerleave', () => { $('#mTip').style.display = 'none'; });
+  const loop = () => { requestAnimationFrame(loop); if (!MD.abierto) return; ctl.update(); R.render(scene, cam); }; loop();
+}
+
+// Coordenadas ETABS (X, Y, Z arriba) → escena (x, y arriba, z)
+const V3 = (p, dz = 0) => new THREE.Vector3(p.x, p.z + dz, -p.y);
+function caja(a, b, w, h, ofs) { // eje a→b, ancho w (horizontal), peralte h, desplazamiento vertical ofs
+  const A = V3(a), B = V3(b), L = A.distanceTo(B), g = new THREE.BoxGeometry(w, h, L), mesh = new THREE.Mesh(g);
+  mesh.position.copy(A).add(B).multiplyScalar(0.5); mesh.position.y += ofs; mesh.lookAt(B.x, B.y + ofs, B.z); return mesh;
+}
+function construirModelo() {
+  const { L, nW, nF } = elementosModelo(); MD.data = L; MD.nW = nW; MD.nF = nF;
+  for (const o of MD.objs) { o.geometry.dispose(); MD.grupo.remove(o); } MD.objs = [];
+  for (const el of L) {
+    let m;
+    if (el.t === 'col') { const A = V3(el.a), B = V3(el.b), H = A.distanceTo(B); m = new THREE.Mesh(new THREE.BoxGeometry(el.sec.h / 100, H, el.sec.b / 100)); m.position.copy(A).add(B).multiplyScalar(0.5); }
+    else if (el.t === 'vig') m = caja(el.a, el.b, el.sec.b / 100, el.sec.h / 100, -el.sec.h / 200);
+    else if (el.t === 'mur' || el.t === 'los') {
+      const P = el.P.map((p) => V3(p)), g = new THREE.BufferGeometry(), v = [];
+      for (let i = 1; i < P.length - 1; i++) v.push(...P[0].toArray(), ...P[i].toArray(), ...P[i + 1].toArray());
+      g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); m = new THREE.Mesh(g);
+    } else if (el.t === 'zap') { const z = el.z, hz = z.hz || 0.6, p = { x: el.a.x + (z.ox || 0), y: el.a.y + (z.oy || 0), z: el.a.z - 0.05 - hz / 2 }; m = new THREE.Mesh(new THREE.BoxGeometry(z.L, hz, z.B)); m.position.copy(V3(p)); }
+    m.userData.el = el; el.mesh = m; MD.objs.push(m); MD.grupo.add(m);
+  }
+  const ps = [...new Set(L.filter((e) => e.t !== 'zap').map((e) => e.st))], z = {}; for (const e of L) if (e.a) z[e.st] = Math.max(z[e.st] ?? -1e9, e.a.z, e.b?.z ?? -1e9); ps.sort((a, b) => (z[b] ?? 0) - (z[a] ?? 0));
+  $('#mPiso').innerHTML = `<option value="">Todos</option>${ps.map((p) => `<option ${p === MD.piso ? 'selected' : ''}>${esc(p)}</option>`).join('')}`;
+  pintarModelo(); if (!MD.camOk) { vistaModelo('3d'); MD.camOk = true; }
+  infoModelo(MD.sel && L.find((e) => e.t === MD.sel.t && e.un === MD.sel.un));
+}
+function pintarModelo(soloColor) {
+  if (!MD.listo || !MD.data) return;
+  const C = { ok: colorCSS('--ok'), bad: colorCSS('--bad'), sup: colorCSS('--warn'), nd: new THREE.Color('#9aa2ab'), sel: colorCSS('--sel') };
+  const secs = {}; let ns = 0;
+  for (const el of MD.data) {
+    const vis = MD.ver[el.t] && (!MD.piso || el.st === MD.piso || el.t === 'zap' && !MD.piso);
+    el.mesh.visible = vis;
+    const sn = el.t + ':' + (el.sec?.n || '—') + (el.t === 'mur' ? ` (${el.sec.b} cm)` : ''); if (!(sn in secs)) secs[sn] = { c: new THREE.Color(PAL[ns++ % PAL.length]), n: 0 }; if (vis) secs[sn].n++;
+    const esSel = MD.sel && MD.sel.t === el.t && MD.sel.un === el.un;
+    const col = esSel ? C.sel : el.t === 'los' ? new THREE.Color('#b8bcc2') : MD.modo === 'seccion' ? secs[sn].c : C[el.est];
+    const op = el.t === 'los' ? 0.25 : el.t === 'mur' ? 0.75 : 1;
+    if (el.mesh.material && el.mesh.material.dispose) el.mesh.material.dispose();
+    el.mesh.material = new THREE.MeshLambertMaterial({ color: col, transparent: op < 1, opacity: op, side: THREE.DoubleSide, depthWrite: op === 1, emissive: esSel ? col.clone().multiplyScalar(0.35) : new THREE.Color(0) });
+  }
+  const cnt = (t) => MD.data.filter((e) => e.t === t && e.mesh.visible).length, sup = MD.data.filter((e) => e.mesh.visible && e.est === 'sup').length;
+  const leg = MD.modo === 'estado'
+    ? [['ok', 'Cumple'], ['bad', 'Revisar'], ['sup', 'Sección no reconocida'], ['nd', 'Sin diseño']].map(([k, t]) => `<span><i style="background:#${C[k].getHexString()}"></i>${t}</span>`).join('')
+    : Object.entries(secs).filter(([, v]) => v.n).map(([k, v]) => `<span><i style="background:#${v.c.getHexString()}"></i>${esc(k.split(':')[1])} <small class="mute">${{ col: 'col', vig: 'viga', mur: 'muro', los: 'losa', zap: 'zap' }[k.split(':')[0]]} ×${v.n}</small></span>`).join('');
+  $('#mLeg').innerHTML = `<div class="mcnt">${cnt('col')} columnas · ${cnt('vig')} vigas · ${cnt('mur')} paños de muro · ${cnt('zap')} zapatas${sup ? ` · <b class="warn">${sup} con sección no reconocida</b>` : ''}${!MD.nW && S.R.muros.length ? '<br><small class="mute">Los muros no se dibujan: falta la tabla «Wall Object Connectivity».</small>' : ''}</div>${leg}`;
+  if (!soloColor) encuadrar();
+}
+function encuadrar() {
+  const vis = MD.objs.filter((o) => o.visible); if (!vis.length) return;
+  const bb = new THREE.Box3(); vis.forEach((o) => bb.expandByObject(o)); MD.bb = bb;
+}
+function vistaModelo(v) {
+  encuadrar(); const bb = MD.bb; if (!bb) return;
+  const c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3()), r = Math.max(s.x, s.y, s.z) * 1.25 + 2;
+  const d = { '3d': [1, 0.8, 1.2], top: [0, 1, 0.0001], x: [0, 0, 1], y: [1, 0, 0] }[v] || [1, 0.8, 1.2];
+  const n = new THREE.Vector3(...d).normalize().multiplyScalar(r / Math.tan(THREE.MathUtils.degToRad(20)) * 0.6);
+  MD.cam.position.copy(c).add(n); MD.ctl.target.copy(c); MD.cam.up.set(0, v === 'top' ? 0 : 1, v === 'top' ? -1 : 0); MD.cam.lookAt(c); MD.ctl.update();
+}
+function infoModelo(el) {
+  const b = $('#mInfo'); if (!b) return;
+  if (!el) { b.innerHTML = '<p class="mute">Haz clic en un elemento para ver con qué datos lo está considerando el diseño.</p>'; return; }
+  const T = { col: 'Columna', vig: 'Viga', mur: 'Muro', los: 'Losa', zap: 'Zapata' }[el.t], r = el.r, f = (a) => `(${fx(a.x)}, ${fx(a.y)}, ${fx(a.z)})`;
+  const fil = [['Piso', esc(el.st)], ['UniqueName', esc(el.un)]];
+  if (el.a && el.b) fil.push(['Nudos i → j', `${f(el.a)} → ${f(el.b)} m`], ['Longitud del eje', fx(Math.hypot(el.b.x - el.a.x, el.b.y - el.a.y, el.b.z - el.a.z)) + ' m']);
+  if (el.t === 'col' || el.t === 'vig') fil.push(['Sección', el.sec.sup ? `<b class="warn">${esc(el.sec.n)} no reconocida → usa ${el.sec.b}×${el.sec.h} por defecto</b>` : `${esc(el.sec.n)} → ${el.sec.b}×${el.sec.h} cm`]);
+  if (el.t === 'col' && r) fil.push(['Altura de piso', `${fx(r.hPiso)} m <span class="mute">(${esc(r.fuenteH)})</span>`], ['Viga descontada', fx(r.hVigaPiso) + ' m'], ['Altura libre hn', `<b>${fx(r.hl)} m</b>`], ['Pu máx', fx(r.pmax, 1) + ' t']);
+  if (el.t === 'vig' && r) fil.push(['Luz libre Ln', `<b>${fx(r.ln)} m</b> <span class="mute">(descuenta ${fx(S.cfg.apoyo)} m de apoyos)</span>`], ['Vu gravedad 1.25(CM+CV)', fx(r.Vg, 2) + ' t']);
+  if (el.t === 'mur') fil.push(['Pier', el.pier ? esc(el.pier) : '<span class="warn">sin pier asignado: no se diseña</span>'], ['Espesor', `${fx(el.esp)} m${el.sec.n ? ` <span class="mute">(${esc(el.sec.n)})</span>` : ''}`]);
+  if (el.t === 'mur' && r) fil.push(['Pier diseñado', `L ${fx(r.Lm)} m · t ${fx(r.tm)} m${r.sup ? ' <span class="warn">(propiedades del pier no leídas)</span>' : ''}`]);
+  if (el.t === 'zap') fil.push(['Planta', `${fx(el.z.L)} × ${fx(el.z.B)} m`], ['Columna', `${el.z.cx * 100}×${el.z.cy * 100} cm`]);
+  if (el.t === 'los') fil.push(['Sección', esc(el.sec.n || '—')]);
+  const est = el.est === 'ok' ? '<span class="pill ok">Cumple</span>' : el.est === 'bad' ? '<span class="pill bad">Revisar</span>' : el.est === 'sup' ? '<span class="pill" style="background:color-mix(in srgb,var(--warn) 18%,transparent)">Sección supuesta</span>' : '<span class="mute">Sin diseño (no hay fuerzas para este elemento)</span>';
+  b.innerHTML = `<div class="mih"><h3>${T} ${esc(el.lab)}</h3>${est}<span class="sp"></span>${r && el.mod ? `<button class="btn sm pri" data-mgo="${el.t}">Ver diseño ▸</button>` : ''}</div><table>${fil.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>`;
+}
+function irADiseno() {
+  const el = MD.sel; if (!el || !el.r) return;
+  if (el.t === 'col') { location.hash = 'columnas'; setTimeout(() => elegirColumna(el.key), 30); }
+  else if (el.t === 'vig') { location.hash = 'vigas'; setTimeout(() => elegirViga(el.key), 30); }
+  else if (el.t === 'zap') { location.hash = 'zapatas'; setTimeout(() => elegirZapata(el.key), 30); }
+  else if (el.t === 'mur') { S.sel.muros = el.key; S.piso.muros = el.st; location.hash = 'muros'; mostrar(); }
+}
+// Resalta en el modelo lo que se elige en las pestañas
+function resaltarModelo(mod, key) {
+  if (!MD.abierto || !MD.data) return;
+  const t = { columnas: 'col', vigas: 'vig', muros: 'mur', zapatas: 'zap' }[mod]; const el = MD.data.find((e) => e.t === t && e.key === key); if (!el) return;
+  MD.sel = el; infoModelo(el); pintarModelo(true);
+}
+(function engancharModelo() {
+  const _c = elegirColumna, _v = elegirViga, _z = elegirZapata, _r = recalcular, _m = renderMod;
+  elegirColumna = function (k, ...a) { const o = _c(k, ...a); resaltarModelo('columnas', k); return o; };
+  elegirViga = function (k, ...a) { const o = _v(k, ...a); resaltarModelo('vigas', k); return o; };
+  elegirZapata = function (k, ...a) { const o = _z(k, ...a); resaltarModelo('zapatas', k); return o; };
+  renderMod = function (id, ...a) { const o = _m(id, ...a); if (id === 'muros') resaltarModelo('muros', S.sel.muros); return o; };
+  recalcular = function () { const o = _r.apply(this, arguments); if (MD.abierto && MD.listo) setTimeout(construirModelo, 0); return o; };
+  try { const w = localStorage.getItem('epro_mw'); if (w) document.body.style.setProperty('--mw', w); } catch (e) {}
+  $('#bModelo').addEventListener('click', () => abrirModelo());
+})();
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------
 function modeloEjemplo() {

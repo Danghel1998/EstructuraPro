@@ -23,7 +23,8 @@ TABLAS = [
     ("element forces", "beam"), ("element forces", "column"), ("joint reactions",), ("pier forces",),
     ("pier section",), ("frame assignments", "section"), ("frame assignments", "summary"), ("concrete rectangular",), ("section property definitions", "summary"),
     ("point object connectivity",), ("beam object connectivity",), ("column object connectivity",),
-    ("story definitions",),
+    ("story definitions",), ("wall object connectivity",), ("floor object connectivity",),
+    ("area assignments", "pier"), ("area assignments", "section"), ("wall property definitions",),
 ]
 
 
