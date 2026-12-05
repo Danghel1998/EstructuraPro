@@ -1,0 +1,40 @@
+name: Programa de escritorio (Windows)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependencias
+        run: pip install "pyinstaller>=6.10" "pywebview>=5.3" "comtypes>=1.4"
+      - name: Compilar EstructuraPro.exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed --name EstructuraPro
+          --icon escritorio/icono.ico --paths . --add-data "docs;docs"
+          --collect-submodules comtypes --hidden-import etabs_puente
+          escritorio/app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EstructuraPro
+          path: dist/EstructuraPro.exe
+      - name: Publicar versión
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: EstructuraPro v1.${{ github.run_number }}
+          body: |
+            Descarga **EstructuraPro.exe** y ábrelo con doble clic.
+            Para leer en vivo: abre ETABS con tu modelo y corre el análisis antes de pulsar «Leer de ETABS en vivo».
+            La primera vez Windows puede mostrar «Windows protegió su PC»: Más información → Ejecutar de todas formas.
+          files: dist/EstructuraPro.exe
