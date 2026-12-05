@@ -3519,22 +3519,29 @@ function disColumna(base, ov) {
   const ok = res.cumple_flexocompresion && res.cumple_cuantia && res.estribos.cumple_corte && (!exigeAsh || res.estribos.cumple_ash);
   return { ...base, b, h, n: pick.n, db: pick.db, nr, nrb, dbe: ov.dbe || 0.95, vu: ov.vu || 0, res, ok, ov: !!(ov.b || ov.h || ov.n || ov.dbe || ov.vu || ov.nr) };
 }
+function alturasPiso() {
+  const H = {};
+  for (const r of tabla('pisos') || []) { const n = String(gv(r, 'story', 'name') ?? ''), h = num(gv(r, 'height', 'storyheight')); if (n && h > 0) H[n] = toCm(h) / 100; }
+  return H;
+}
 function procColumnas() {
   const T = tabla('columnas'); if (!T) return [];
-  const SEC = secciones(), cfg = S.cfg, out = [];
+  const SEC = secciones(), cfg = S.cfg, out = [], HP = alturasPiso(), LC = {}, HV = {};
+  for (const r of tabla('ccon') || []) { const u = String(gv(r, 'uniquename') ?? ''), l = num(gv(r, 'length')); if (u && l > 0) LC[u] = toCm(l) / 100; }
+  for (const [u, v] of Object.entries(S.geo.V || {})) { const d = dimSec(SEC.asg['u' + u] || SEC.asg[v.st + '|' + v.lab] || '', SEC, { b: 0, h: 0 }); if (!d.sup && d.h) HV[v.st] = Math.max(HV[v.st] || 0, d.h / 100); }
   const M = agrupar(T, (r) => String(r.story ?? '') + '|' + String(gv(r, 'column', 'label', 'frame') ?? ''), (r) => +num(r.station).toFixed(3), ['p', 'v2', 'v3', 'm2', 'm3']);
   for (const [k, e] of M) {
     const st = [...e.st.values()].sort((a, b) => a.x - b.x); if (!st.length) continue;
     const [story, lab] = k.split('|'), un = String(gv(e.r0, 'uniquename') ?? '');
     const sec = dimSec(SEC.asg['u' + un] || SEC.asg[k] || '', SEC, { b: 30, h: 50 });
-    const L = st.at(-1).x - st[0].x > 0.5 ? st.at(-1).x - st[0].x : cfg.hPiso;
+    const Lst = st.at(-1).x - st[0].x, L = HP[story] || LC[un] || (Lst > 0.5 ? Lst : cfg.hPiso), hv = HV[story] || cfg.hViga;
     const combos = [];
     for (const [lado, x] of [['Inf', st[0]], ['Sup', st.at(-1)]]) {
       const o = (c, s) => ({ P: s * (x[c].p || 0), M2: x[c].m2 || 0, M3: x[c].m3 || 0 });
       generarCombinacionesE060(o('CM', -1), o('CV', -1), o('SX', 1), o('SY', 1)).forEach((c) => combos.push({ ...c, nombre: lado + ' ' + c.nombre }));
     }
     const ends = {}; for (const [lado, x] of [['Inf', st[0]], ['Sup', st.at(-1)]]) { const o = (c, sg) => ({ P: sg * (x[c].p || 0), M2: x[c].m2 || 0, M3: x[c].m3 || 0, V2: x[c].v2 || 0, V3: x[c].v3 || 0 }); ends[lado] = { CM: o('CM', -1), CV: o('CV', -1), SX: o('SX', 1), SY: o('SY', 1) }; }
-    const base = { key: k, story, lab, un, sec, L, hl: Math.max(0.5, L - cfg.hViga), combos, ends, pmax: Math.max(...combos.map((c) => c.P)) };
+    const base = { key: k, story, lab, un, sec, L, hl: Math.max(0.5, +(L - hv).toFixed(2)), hPiso: L, hVigaPiso: hv, fuenteH: HP[story] ? 'Story Definitions' : LC[un] ? 'longitud del objeto' : 'estaciones', combos, ends, pmax: Math.max(...combos.map((c) => c.P)) };
     out.push(disColumna(base, S.ov.columnas[k] || {}));
   }
   return out;
@@ -4562,7 +4569,7 @@ function renderColumnasPro(soloEsqueleto) {
   if (!S.sel.columnas || !all.some((r) => r.key === S.sel.columnas)) { const L = filtrados('columnas'); elegirColumna((L.find((r) => !r.ok) || L[0] || all[0]).key); return; }
   const r = all.find((x) => x.key === S.sel.columnas);
   $('#cFormT').textContent = `Datos de la columna ${r.lab} · ${r.story}`;
-  $('#cSel').innerHTML = `<h3>Columna ${esc(r.lab)}</h3><div class="sub">${esc(r.story)} · ${r.sec.sup ? `<b class="bad">sección no encontrada en ETABS: se usó ${r.b}×${r.h} cm</b> (corrígela en el formulario o revisa «Datos ETABS»)` : `${esc(r.sec.n)} · ${r.b}×${r.h} cm`} · hn ${fx(r.hl)} m</div>
+  $('#cSel').innerHTML = `<h3>Columna ${esc(r.lab)}</h3><div class="sub">${esc(r.story)} · ${r.sec.sup ? `<b class="bad">sección no encontrada en ETABS: se usó ${r.b}×${r.h} cm</b> (corrígela en el formulario o revisa «Datos ETABS»)` : `${esc(r.sec.n)} · ${r.b}×${r.h} cm`} · hn ${fx(r.hl)} m <span class="mute">(altura de piso ${fx(r.hPiso)} m de ${r.fuenteH} − viga ${fx(r.hVigaPiso)} m)</span></div>
   <p id="cEst" style="margin:6px 0 10px"></p>
   <table><tbody><tr><td>Pu máx (todas las combinaciones)</td><td class="n">${fx(r.pmax, 1)} t</td></tr><tr><td>Prediseño automático (ambos extremos)</td><td class="n">${r.res ? esc(r.res.rotulo_acero) + ' · ratio ' + fx(r.res.ratio_max) : '—'}</td></tr><tr><td>Extremo que rige</td><td class="n">${extremoRige(r) === 'Sup' ? 'Superior' : 'Inferior'}</td></tr></tbody></table>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" id="cRecarga">Recargar datos de ETABS</button></div>
