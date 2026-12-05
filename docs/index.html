@@ -4820,7 +4820,7 @@ function abrirModelo(on) {
     d.addEventListener('change', (e) => { if (e.target.id === 'mPiso') { MD.piso = e.target.value; pintarModelo(); } else if (e.target.id === 'mModo') { MD.modo = e.target.value; pintarModelo(); } else if (e.target.dataset.mt) { MD.ver[e.target.dataset.mt] = e.target.checked; pintarModelo(); } });
     const g = $('.mgrip', d); g.addEventListener('pointerdown', (e) => { g.setPointerCapture(e.pointerId); const mv = (ev) => { const w = Math.min(Math.max(320, innerWidth - ev.clientX), innerWidth * 0.75); document.body.style.setProperty('--mw', w + 'px'); MD.redim?.(); }; g.addEventListener('pointermove', mv); g.addEventListener('pointerup', () => { g.removeEventListener('pointermove', mv); try { localStorage.setItem('epro_mw', document.body.style.getPropertyValue('--mw')); } catch (er) {} }, { once: true }); });
   }
-  $('#m3d').textContent = 'Cargando vista 3D…';
+  if (!MD.listo) $('#m3d').textContent = 'Cargando vista 3D…';
   cargarThree().then(() => { try { iniciarEscena(); construirModelo(); } catch (e) { console.error(e); errorModelo(e); } }, () => { $('#m3d').textContent = 'No se pudo cargar la librería 3D.'; });
 }
 
@@ -4873,7 +4873,7 @@ function construirModelo() {
   $('#mPiso').innerHTML = `<option value="">Todos</option>${ps.map((p) => `<option ${p === MD.piso ? 'selected' : ''}>${esc(p)}</option>`).join('')}`;
   construirEjes(L, z);
   $('#m3d').classList.toggle('vacio', !L.length);
-  pintarModelo(); const fuente = S.fuente + '|' + L.length; if (MD.camOk !== fuente && vistaModelo(MD.vista || '3d')) MD.camOk = fuente;
+  pintarModelo(); setTimeout(() => { try { sincronizarVista(); } catch (e) {} }, 0); const fuente = S.fuente + '|' + L.length; if (MD.camOk !== fuente && vistaModelo(MD.vista || '3d')) MD.camOk = fuente;
   infoModelo(MD.sel && L.find((e) => e.t === MD.sel.t && e.un === MD.sel.un));
 }
 function etiqueta(txt, col, circ, sz) {
@@ -4982,7 +4982,12 @@ function resaltarModelo(mod, key) {
   const t = { columnas: 'col', vigas: 'vig', muros: 'mur', zapatas: 'zap' }[mod]; const el = MD.data.find((e) => e.t === t && e.key === key); if (!el) return;
   MD.sel = el; infoModelo(el); pintarModelo(true);
 }
+function sincronizarVista() {
+  const v = vistaActual(); if (!MODS[v]) return;
+  resaltarModelo(v, S.sel[v] || (v === 'zapatas' ? ZP.cur?.c1 : ''));
+}
 (function engancharModelo() {
+  const _ms = mostrar; mostrar = function () { const o = _ms.apply(this, arguments); try { sincronizarVista(); } catch (e) {} return o; };
   const _c = elegirColumna, _v = elegirViga, _z = elegirZapata, _r = recalcular, _m = renderMod;
   elegirColumna = function (k, ...a) { const o = _c(k, ...a); resaltarModelo('columnas', k); return o; };
   elegirViga = function (k, ...a) { const o = _v(k, ...a); resaltarModelo('vigas', k); return o; };
