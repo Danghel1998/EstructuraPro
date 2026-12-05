@@ -4630,8 +4630,27 @@ async function calcularC(key) {
   const fallas = [!res.cumple_flexocompresion && `Flexocompresión (ratio ${fx(res.ratio_max)})`, !res.cumple_cuantia && 'Cuantía fuera de 1%–6%', !est.cumple_corte && 'Cortante', S.cfg.sistema === 'porticos' && est.cumple_ash === false && 'Confinamiento Ash'].filter(Boolean);
   S.cd[key] = { vals: leerFormC(), res: { rotulo: res.rotulo_acero, ratio: res.ratio_max, ok, est: est.rotulo_estribos, rho: res.ast_usado / res.ag * 100, b: res.input_data.b, h: res.input_data.h, extremo: $('#cExt').value, fallas } };
   r.okZP = ok;
+  avisoColumna(key, res, ok, fallas);
   if (VC.cView === '3d' && CPRO.hay3D) CPRO.update3DModel(res.input_data.b, res.input_data.h, res.input_data.h_libre, res.input_data, res.estribos);
   pintarListaCols(); navHTML();
+}
+// Rótulo de ColumnasPro según el criterio de EstructuraPro y qué corregir
+function avisoColumna(key, res, ok, fallas) {
+  const bt = document.getElementById('badge-status-top'); if (!bt) return;
+  const est = res.estribos, ashNA = S.cfg.sistema !== 'porticos' && est.cumple_ash === false;
+  bt.className = 'text-xs px-3 py-1 rounded-full font-bold border ' + (ok ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-red-100 text-red-800 border-red-300');
+  bt.innerText = ok ? `✓ CUMPLE (ratio máx ${fx(res.ratio_max)})${ashNA ? ' · Ash no aplica (muros/dual)' : ''}` : '✗ NO CUMPLE: ' + fallas.join(' + ');
+  let q = document.getElementById('cQue');
+  if (!q) { q = document.createElement('div'); q.id = 'cQue'; bt.parentElement.insertAdjacentElement('afterend', q); }
+  const it = [];
+  if (!res.cumple_flexocompresion) it.push(`<b>Flexocompresión</b> (ratio ${fx(res.ratio_max)} &gt; 1): sube el acero (más barras o mayor diámetro) o agranda la sección hasta que el ratio quede ≤ 1.`);
+  if (!res.cumple_cuantia) it.push(res.ast_usado / res.ag < 0.01 ? '<b>Cuantía menor a 1 %</b>: agrega barras o usa un diámetro mayor.' : '<b>Cuantía mayor a 6 %</b>: agranda la sección; con tanto acero no se puede vaciar bien.');
+  if (!est.cumple_corte) it.push('<b>Cortante</b>: reduce la separación de estribos, usa 3 o 4 ramas, o estribos de Ø1/2".');
+  if (S.cfg.sistema === 'porticos' && est.cumple_ash === false) it.push(`<b>Confinamiento Ash</b> (pórticos, E.060 21.6.4.4): usa ${Math.max(...(est.ash || []).map((a) => a.ramas_nec || 0)) || 'más'} ramas en la zona confinada o reduce la separación s.`);
+  q.style.cssText = 'margin:8px 0 4px;font-size:12.5px;line-height:1.45';
+  q.innerHTML = ok
+    ? (ashNA ? '<div class="mute">ColumnasPro calcula el Ash de pórticos especiales; con sistema de muros o dual la E.060 no lo exige (21.4), así que no es falla. Si tu sistema es de pórticos, cámbialo en Parámetros.</div>' : '')
+    : `<div style="border:1px solid #f1b8b2;background:#fdf1f0;border-radius:4px;padding:8px 10px"><b>Qué corregir</b><ul style="margin:4px 0 6px;padding-left:18px">${it.map((x) => `<li>${x}</li>`).join('')}</ul>${solBtn(key).replace('Revisar ▸', 'Ver soluciones calculadas ▸')}</div>`;
 }
 function elegirColumna(key, recargar) {
   const r = S.R.columnas.find((x) => x.key === key); if (!r) return;
