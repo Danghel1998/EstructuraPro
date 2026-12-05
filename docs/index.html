@@ -189,7 +189,7 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600}
 <section class="view" id="v-memoria"></section>
 </main>
 </div>
-<div id="consola"><div id="logtxt"></div></div>
+<div id="consola"><div id="logbar" title="Arrastra para agrandar o achicar el registro"><b>Registro</b><span class="sp"></span><button data-lh="min" title="Minimizar">▁</button><button data-lh="med" title="Tamaño normal">▭</button><button data-lh="max" title="Agrandar">▲</button><button data-lh="clr" title="Limpiar">Limpiar</button></div><div id="logtxt"></div></div>
 <style id="clasico">
 /* ===== Aspecto del Modelador ETABS: ventana clásica de Windows, planta y 3D oscuros ===== */
 :root,:root[data-theme]{color-scheme:light;--bg:#f0f0f0;--card:#ffffff;--ink:#1b1b1b;--mute:#5f6368;--line:#c9c9c9;--acc:#c9361f;--ok:#16804a;--bad:#c62f25;--warn:#9a620a;--conc:#e9e7e1;--steel:#22374b;--sel:#1d5fd1;--izq:360px;--mw:34vw;--logh:120px}
@@ -228,11 +228,14 @@ ul.notas{margin:12px 0 0;padding-left:16px;font-size:12.5px;color:var(--ink)}ul.
 /* vista 3D a la derecha */
 #mdl{grid-area:mdl;position:relative!important;inset:auto!important;width:auto!important;box-shadow:none!important;background:var(--bg)!important;border-left:1px solid var(--line)!important;z-index:1!important;min-width:0}
 #mdl .mhead{padding:4px 6px}#mdl .mhead h3{font-size:14px}#mdl .mbar{padding:4px 8px;font-size:12px}
-#mdl .mview{background:#1e2229}#mdl #m3d{color:#9ca3af}#mdl .mleg,#mdl .minfo{font-size:12px}#mCerrar{display:none}
+#mdl .mview{background:#1e2229}#mdl #m3d{color:#9ca3af}#mdl .mleg,#mdl .minfo{font-size:12px}#mdl .minfo{max-height:32%}#mdl .mleg{max-height:64px}#mCerrar{display:none}
 #mdl .mgrip{left:-3px}
 /* registro */
 .det table td.n{white-space:normal;overflow-wrap:anywhere}.det table td:first-child{width:46%}
-#consola{grid-area:log;background:#111318;color:#d1d5db;font:12px/1.45 Consolas,ui-monospace,monospace;overflow:auto;padding:4px 6px;border-top:1px solid #000}
+#consola{grid-area:log;background:#111318;color:#d1d5db;font:12px/1.45 Consolas,ui-monospace,monospace;display:flex;flex-direction:column;overflow:hidden;border-top:1px solid #000}
+#logbar{flex:none;display:flex;align-items:center;gap:4px;padding:1px 6px;background:#1c1f26;border-bottom:1px solid #000;cursor:ns-resize;user-select:none;font:12px "Segoe UI",system-ui;color:#cbd5e1;height:22px}
+#logbar .sp{flex:1}#logbar button{background:none;border:1px solid transparent;color:#cbd5e1;font-size:11.5px;padding:0 7px;cursor:pointer;border-radius:2px;line-height:18px}#logbar button:hover{border-color:#4b5563;background:#2b313b}
+#logtxt{flex:1;overflow:auto;padding:4px 6px}
 #consola .w{color:#f3c56b}#consola .t{color:#6b7280}
 body.pz #izq,body.pv #izq{display:none}
 @media print{body{display:block!important;height:auto;overflow:visible}#menubar,#izq,#mdl,#consola,#barra{display:none!important}#centro{display:block;overflow:visible}#centro main{overflow:visible}}
@@ -3382,7 +3385,7 @@ function logLinea(t, cls = '') {
   const c = document.getElementById('logtxt'); if (!c || !t) return;
   const h = new Date().toTimeString().slice(0, 8), d = document.createElement('div'); d.className = cls;
   d.innerHTML = `<span class="t">${h}</span>  ${String(t).replace(/[&<>]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[x]))}`; c.appendChild(d);
-  const k = c.parentElement; k.scrollTop = k.scrollHeight;
+  c.scrollTop = c.scrollHeight;
 }
 const aviso = (t) => { $('#msg').textContent = t || ''; if (t) logLinea(t, 'w'); };
 
@@ -4278,6 +4281,25 @@ document.addEventListener('click', (e) => {
   else if (a === 'memoria') location.hash = 'memoria'; else if (a === 'par') izqTab('par');
 });
 
+// ---------- registro: agrandar / achicar ----------
+(() => {
+  const fija = (h) => { const v = Math.round(Math.max(23, Math.min(innerHeight * 0.75, h))); document.documentElement.style.setProperty('--logh', v + 'px'); document.body.style.setProperty('--logh', v + 'px'); try { localStorage.setItem('epro_logh', v); } catch (e) {} };
+  try { const v = +localStorage.getItem('epro_logh'); if (v) fija(v); } catch (e) {}
+  const bar = $('#logbar');
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lh]'); if (!b) return;
+    const k = b.dataset.lh; if (k === 'clr') { $('#logtxt').innerHTML = ''; return; }
+    fija({ min: 23, med: 120, max: innerHeight * 0.45 }[k]);
+  });
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    bar.setPointerCapture(e.pointerId); const y0 = e.clientY, h0 = $('#consola').getBoundingClientRect().height;
+    const mv = (ev) => fija(h0 + (y0 - ev.clientY));
+    bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', () => bar.removeEventListener('pointermove', mv), { once: true });
+  });
+  bar.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) fija($('#consola').getBoundingClientRect().height > 60 ? 23 : 120); });
+})();
+
 // ===================== Zapatas: motor ZapatasPro integrado =====================
 const ZP = { mod: null, err: null, ctl: null, view: 'plan', panel: 'res', cur: null, t: null };
 S.zd = {}; S.zp = null;
@@ -4836,7 +4858,7 @@ document.addEventListener('click', (e) => {
 }, true);
 
 // ===================== Panel lateral: modelo ETABS en 3D =====================
-const MD = { abierto: false, listo: false, piso: '', ver: { col: true, vig: true, mur: true, los: false, zap: true, eje: true }, modo: 'estado', sel: null, objs: [] };
+const MD = { abierto: false, listo: false, piso: '', ver: { col: true, vig: true, mur: true, los: false, zap: true, eje: true, ate: true }, modo: 'estado', sel: null, objs: [] };
 
 function cargarThree() {
   if (window.THREE && THREE.OrbitControls) return Promise.resolve();
@@ -4903,13 +4925,13 @@ function abrirModelo(on) {
   if (!$('#mdl')) {
     const d = document.createElement('aside'); d.id = 'mdl';
     d.innerHTML = `<div class="mgrip" title="Arrastra para cambiar el ancho"></div>
-      <div class="mhead"><h3>Vista 3D</h3><span class="sp"></span><button class="btn sm" data-mv="top">Planta</button><button class="btn sm" data-mv="y">Lateral</button><button class="btn sm" data-mv="x">Frente</button><button class="btn sm" data-mv="3d">Iso</button><button class="btn sm" id="mCerrar" aria-label="Cerrar">✕</button></div>
+      <div class="mhead"><h3>Vista 3D</h3><span class="sp"></span><button class="btn sm" data-mv="top">Planta</button><button class="btn sm" data-mv="y">Lateral</button><button class="btn sm" data-mv="x">Frente</button><button class="btn sm" data-mv="3d">Iso</button><button class="btn sm" id="mEnf" title="Acercar la cámara al elemento seleccionado">Enfocar</button><button class="btn sm" id="mCerrar" aria-label="Cerrar">✕</button></div>
       <div class="mbar"><label>Piso <select id="mPiso"></select></label><label>Color <select id="mModo"><option value="estado">Estado del diseño</option><option value="seccion">Por sección</option></select></label>
-      <span class="mchk">${[['eje', 'Ejes'], ['col', 'Columnas'], ['vig', 'Vigas'], ['mur', 'Muros'], ['los', 'Losas'], ['zap', 'Zapatas']].map(([k, t]) => `<label><input type="checkbox" data-mt="${k}" ${MD.ver[k] ? 'checked' : ''}> ${t}</label>`).join('')}</span></div>
+      <span class="mchk">${[['eje', 'Ejes'], ['col', 'Columnas'], ['vig', 'Vigas'], ['mur', 'Muros'], ['los', 'Losas'], ['zap', 'Zapatas'], ['ate', 'Atenuar el resto al seleccionar']].map(([k, t]) => `<label><input type="checkbox" data-mt="${k}" ${MD.ver[k] ? 'checked' : ''}> ${t}</label>`).join('')}</span></div>
       <div class="mview"><div id="m3d"></div><div class="mtip" id="mTip"></div></div>
       <div class="mleg" id="mLeg"></div><div class="minfo" id="mInfo"></div>`;
     document.body.appendChild(d);
-    d.addEventListener('click', (e) => { const v = e.target.dataset.mv; if (v) vistaModelo(v); if (e.target.id === 'mCerrar') abrirModelo(false); const go = e.target.dataset.mgo; if (go) irADiseno(go); });
+    d.addEventListener('click', (e) => { const v = e.target.dataset.mv; if (v) vistaModelo(v); if (e.target.id === 'mCerrar') abrirModelo(false); if (e.target.id === 'mEnf') enfocarSel(); const go = e.target.dataset.mgo; if (go) irADiseno(go); });
     d.addEventListener('change', (e) => { if (e.target.id === 'mPiso') { MD.piso = e.target.value; pintarModelo(); } else if (e.target.id === 'mModo') { MD.modo = e.target.value; pintarModelo(); } else if (e.target.dataset.mt) { MD.ver[e.target.dataset.mt] = e.target.checked; pintarModelo(); } });
     const g = $('.mgrip', d); g.addEventListener('pointerdown', (e) => { g.setPointerCapture(e.pointerId); const mv = (ev) => { const w = Math.min(Math.max(320, innerWidth - ev.clientX), innerWidth * 0.75); document.body.style.setProperty('--mw', w + 'px'); MD.redim?.(); }; g.addEventListener('pointermove', mv); g.addEventListener('pointerup', () => { g.removeEventListener('pointermove', mv); try { localStorage.setItem('epro_mw', document.body.style.getPropertyValue('--mw')); } catch (er) {} }, { once: true }); });
   }
@@ -5006,16 +5028,20 @@ function pintarModelo(soloColor) {
   if (!MD.listo || !MD.data) return;
   const C = { ok: colorCSS('--ok'), bad: colorCSS('--bad'), sup: colorCSS('--warn'), nd: new THREE.Color('#9aa2ab'), sel: colorCSS('--sel') };
   const secs = {}; let ns = 0;
+  const selEl = MD.sel && MD.data.find((e) => e.t === MD.sel.t && e.un === MD.sel.un), atenuar = MD.ver.ate && selEl;
   for (const el of MD.data) {
     const vis = MD.ver[el.t] && (!MD.piso || el.st === MD.piso || el.t === 'zap' && !MD.piso);
     el.mesh.visible = vis;
     const sn = el.t + ':' + (el.sec?.n || '—') + (el.t === 'mur' ? ` (${el.sec.b} cm)` : ''); if (!(sn in secs)) secs[sn] = { c: new THREE.Color(PAL[ns++ % PAL.length]), n: 0 }; if (vis) secs[sn].n++;
     const esSel = MD.sel && MD.sel.t === el.t && MD.sel.un === el.un;
     const col = esSel ? C.sel : el.t === 'los' ? new THREE.Color('#b8bcc2') : MD.modo === 'seccion' ? secs[sn].c : C[el.est];
-    const op = el.t === 'los' ? 0.25 : el.t === 'mur' ? 0.75 : 1;
+    let op = el.t === 'los' ? 0.25 : el.t === 'mur' ? 0.75 : 1; const dim = atenuar && !esSel; if (dim) op = Math.min(op, 0.13);
+    el.mesh.children.forEach((c) => { c.visible = !dim; }); el.mesh.renderOrder = esSel ? 5 : 0;
     if (el.mesh.material && el.mesh.material.dispose) el.mesh.material.dispose();
     el.mesh.material = new THREE.MeshLambertMaterial({ color: col, transparent: op < 1, opacity: op, side: THREE.DoubleSide, depthWrite: op === 1, emissive: esSel ? col.clone().multiplyScalar(0.35) : new THREE.Color(0) });
   }
+  if (MD.selBox) { MD.scene.remove(MD.selBox); MD.selBox.geometry.dispose(); MD.selBox = null; }
+  if (selEl && selEl.mesh.visible) { MD.selBox = new THREE.BoxHelper(selEl.mesh, 0xffc400); MD.selBox.material.depthTest = false; MD.selBox.renderOrder = 9; MD.scene.add(MD.selBox); }
   if (MD.ejes) MD.ejes.visible = MD.ver.eje;
   const cnt = (t) => MD.data.filter((e) => e.t === t && e.mesh.visible).length, sup = MD.data.filter((e) => e.mesh.visible && e.est === 'sup').length;
   const leg = MD.modo === 'estado'
@@ -5070,10 +5096,22 @@ function irADiseno() {
   else if (el.t === 'mur') { S.sel.muros = el.key; S.piso.muros = el.st; location.hash = 'muros'; mostrar(); }
 }
 // Resalta en el modelo lo que se elige en las pestañas
+function enfocarSel() {
+  const el = MD.sel && MD.data?.find((e) => e.t === MD.sel.t && e.un === MD.sel.un); if (!el?.mesh?.visible) return;
+  const bb = new THREE.Box3().setFromObject(el.mesh), c = bb.getCenter(new THREE.Vector3()), r = bb.getSize(new THREE.Vector3()).length();
+  const dir = MD.cam.position.clone().sub(MD.ctl.target).normalize();
+  MD.ctl.target.copy(c);
+  if (MD.cam.isOrthographicCamera) { MD.cam.position.copy(c).add(dir.multiplyScalar(50)); MD.cam.zoom = Math.max(1, Math.min(12, (MD.camO.top * 2) / (r * 3 + 2))); MD.cam.updateProjectionMatrix(); }
+  else MD.cam.position.copy(c).add(dir.multiplyScalar(r * 2.5 + 6));
+  MD.ctl.update();
+}
 function resaltarModelo(mod, key) {
   if (!MD.abierto || !MD.data) return;
   const t = { columnas: 'col', vigas: 'vig', muros: 'mur', zapatas: 'zap' }[mod]; const el = MD.data.find((e) => e.t === t && e.key === key); if (!el) return;
-  MD.sel = el; infoModelo(el); pintarModelo(true);
+  MD.sel = el; infoModelo(el);
+  if (MD.piso && el.st !== MD.piso && el.t !== 'zap') { MD.piso = ''; const sp = $('#mPiso'); if (sp) sp.value = ''; }
+  pintarModelo(true);
+  if (el.mesh?.visible) { const c = new THREE.Box3().setFromObject(el.mesh).getCenter(new THREE.Vector3()); MD.ctl.target.copy(c); MD.ctl.update(); }
 }
 function sincronizarVista() {
   const v = vistaActual(); if (!MODS[v]) return;
