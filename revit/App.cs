@@ -26,6 +26,11 @@ namespace EstructuraProRevit
             var b2 = new PushButtonData("epZapatasArchivo", "Zapatas\ndesde archivo…", dll, "EstructuraProRevit.CmdZapatasArchivo")
             { ToolTip = "Elige un archivo .json exportado por EstructuraPro." };
             panel.AddItem(b1); panel.AddItem(b2);
+            var p2 = app.CreateRibbonPanel(tab, "Superestructura");
+            p2.AddItem(new PushButtonData("epColumnas", "Columnas\n(último envío)", dll, "EstructuraProRevit.CmdColumnas")
+            { ToolTip = "Crea las columnas con varillas y estribos desde el último envío de EstructuraPro." });
+            p2.AddItem(new PushButtonData("epVigas", "Vigas\n(último envío)", dll, "EstructuraProRevit.CmdVigas")
+            { ToolTip = "Crea las vigas con acero corrido, bastones, lateral y estribos desde el último envío." });
             return Result.Succeeded;
         }
         public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
@@ -178,7 +183,7 @@ namespace EstructuraProRevit
         }
 
         // barras: tipo por diámetro (se crea si no existe, copiando uno del proyecto)
-        static RebarBarType Barra(Document doc, string id, double dmm)
+        internal static RebarBarType Barra(Document doc, string id, double dmm)
         {
             string nombre = $"Ø{id}\"";
             var todas = new FilteredElementCollector(doc).OfClass(typeof(RebarBarType)).Cast<RebarBarType>().ToList();

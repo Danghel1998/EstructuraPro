@@ -87,6 +87,7 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
       <button class="btn wide" id="cadNuevo">Dibujar en un dibujo nuevo</button></div>
     <div class="cadbox"><h3>Revit 2027</h3><div id="rvtEst" class="mute">Zapatas con su acero</div>
       <button class="btn wide" id="rvtZap">Enviar zapatas a Revit</button>
+      <button class="btn wide" id="rvtCV">Enviar columnas y vigas a Revit</button>
       <div class="mute" style="font-size:11.5px;margin-top:4px">Luego, en Revit: pestaña <b>EstructuraPro</b> → <b>Zapatas (último envío)</b>.</div></div>
     <ul class="notas">
       <li>Leer de ETABS usa el ETABS que tengas abierto con el análisis corrido (puente de la app de escritorio).</li>
@@ -5567,6 +5568,50 @@ async function enviarRevit() {
   }
 }
 $('#rvtZap').addEventListener('click', enviarRevit);
+
+// ----- Revit: columnas y vigas (geometría + armadura) -----
+function idBarra(dcm) { const k = Object.keys(BARS).find((q) => Math.abs(BARS[q].d - dcm) < 0.06); return k || '3/8'; }
+function revitColumnas() {
+  const L = S.R.columnas.filter((r) => r.b && r.h && r.n && S.geo.C && S.geo.C[r.un]); if (!L.length) return null;
+  const G = S.geo, tipos = [], r3 = (v) => Math.round(v * 1000) / 1000;
+  for (const r of L) { const d = datosColumna(r), firma = `${d.b}x${d.h}|${d.acero}|${d.est}`; let t = tipos.find((q) => q.firma === firma); if (!t) { t = { firma, a: d.b * d.h }; tipos.push(t); } r._t = t; }
+  tipos.sort((p, q) => q.a - p.a).forEach((t, i) => { t.nom = `C-${i + 1}`; });
+  const out = [];
+  for (const r of L) {
+    const c = G.C[r.un], a = G.P[c.i], b = G.P[c.j]; if (!a || !b) continue;
+    const d = datosColumna(r), es = (r.res && r.res.estribos) || {}, dbe = d.dbe || 0.95;
+    let bars = []; try { bars = CPRO.obtenerListaVarillas(d.inp); } catch (e) {}
+    const stW = d.b - 8, stH = d.h - 8, rec = S.cfg.rec || 4;
+    const barras = bars.map((v) => { const off = dbe + v.db / 2, X = rec + off + (stW > 0 ? v.x * (stW - 2 * off) / stW : 0), Y = rec + off + (stH > 0 ? v.y * (stH - 2 * off) / stH : 0); return { dx: r3((X - d.b / 2) / 100), dy: r3((d.h / 2 - Y) / 100), dbmm: +(v.db * 10).toFixed(1) }; });
+    out.push({ key: r.key, lab: r.lab, story: r.story, tipo: r._t.nom, x: r3(a.x), y: r3(a.y), z0: r3(Math.min(a.z, b.z)), z1: r3(Math.max(a.z, b.z)), b: r3(d.b / 100), h: r3(d.h / 100), rec: rec / 100, dbeMm: +(dbe * 10).toFixed(1), dbe: idBarra(dbe), lo: es.lo_m || 0, so: es.so_cm || 10, sf: es.s_fuera_cm || 20, barras });
+  }
+  return { archivo: 'columnas.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm', fc: S.cfg.fc, fy: S.cfg.fy, columnas: out };
+}
+function revitVigas() {
+  const G = S.geo, r3 = (v) => Math.round(v * 1000) / 1000, out = [];
+  for (const r of S.R.vigas) {
+    const v = G.V && G.V[r.un]; if (!v || !r.D || !r.R) continue;
+    let a = G.P[v.i], b = G.P[v.j]; if (!a || !b) continue;
+    const horiz = Math.abs(a.y - b.y) < Math.abs(a.x - b.x); if ((horiz ? a.x > b.x : a.y > b.y)) [a, b] = [b, a];
+    const D = r.D, R = r.R, ex = [];
+    for (const f of [1, 0]) [0, 2, 4].forEach((i, k) => { for (const g of (D.barras[i + f] || []).slice(1)) if (g && g.n > 0) ex.push({ cara: f ? 'sup' : 'inf', pos: ['izq', 'cen', 'der'][k], n: g.n, dbmm: +(BARS[g.id].d * 10).toFixed(1) }); });
+    const c = (g) => ({ n: g.n, dbmm: +(BARS[g.id].d * 10).toFixed(1) });
+    let est = []; try { est = posicionesEstribos(D, R); } catch (e) {}
+    out.push({ key: r.key, lab: r.lab, story: r.story, x1: r3(a.x), y1: r3(a.y), x2: r3(b.x), y2: r3(b.y), z: r3(Math.max(a.z, b.z)), b: r3(D.b / 100), h: r3(D.h / 100), rec: D.rec / 100, apIzq: D.apIzq, apDer: D.apDer, ln: D.ln, Lb1: R.Lb1 || D.ln / 3, Lb2: R.Lb2 || D.ln / 3,
+      sup: c(D.barras[3][0]), inf: c(D.barras[2][0]), bastones: ex, lat: D.lat && D.lat.n > 0 ? c(D.lat) : null, dbeMm: +(BARS[D.estribo].d * 10).toFixed(1), estribos: est.map(r3) });
+  }
+  return out.length ? { archivo: 'vigas.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm', fc: S.cfg.fc, fy: S.cfg.fy, vigas: out } : null;
+}
+async function enviarRevitEstructura() {
+  const lista = [revitColumnas(), revitVigas()].filter(Boolean); if (!lista.length) { aviso('Primero carga un modelo con columnas y vigas diseñadas.'); return; }
+  const url = urlCAD().replace('/api/cad', '/api/revit'); let ok = 0;
+  for (const d of lista) {
+    try { const r = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(d) })).json(); if (r.error) throw new Error(r.error); ok++; logLinea(`Revit: ${d.archivo} guardado en ${r.ruta}`); }
+    catch (e) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' })); a.download = d.archivo; a.click(); logLinea('Revit: sin la app de escritorio, se descargó ' + d.archivo); }
+  }
+  if (ok) { $('#rvtEst').textContent = '● columnas y vigas enviadas'; $('#rvtEst').className = 'ok'; logLinea('En Revit pulsa EstructuraPro → Columnas, luego Vigas.'); }
+}
+$('#rvtCV').addEventListener('click', enviarRevitEstructura);
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------
 function modeloEjemplo() {

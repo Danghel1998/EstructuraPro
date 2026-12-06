@@ -1,0 +1,314 @@
+// EstructuraPro para Revit 2027 · etapa 2: columnas y vigas con su armadura.
+// Columnas: familia estructural rectangular, de nivel a nivel; barras longitudinales en su posición real y
+//           estribos por zonas (1ª a 5 cm, zona de confinamiento Lo @ so, resto @ s).
+// Vigas:    familia de armazón rectangular, cara superior en el nivel del piso; acero corrido superior/inferior con
+//           ganchos de 90°, bastones en apoyos y centro con la longitud medida desde la cara, acero lateral y estribos.
+using System.Text.Json;
+using Autodesk.Revit.Attributes;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Structure;
+using Autodesk.Revit.UI;
+
+namespace EstructuraProRevit
+{
+    [Transaction(TransactionMode.Manual)]
+    public class CmdColumnas : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Estr.Ejecutar(data.Application.ActiveUIDocument, "columnas.json", true);
+    }
+
+    [Transaction(TransactionMode.Manual)]
+    public class CmdVigas : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Estr.Ejecutar(data.Application.ActiveUIDocument, "vigas.json", false);
+    }
+
+    static class Estr
+    {
+        static double M(double m) => UnitUtils.ConvertToInternalUnits(m, UnitTypeId.Meters);
+        static double N(JsonElement e, string k, double def = 0) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : def;
+        static string T(JsonElement e, string k, string def = "") => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : def;
+        static readonly string[] NomB = { "b", "Width", "Anchura", "Ancho" }, NomH = { "h", "Depth", "Profundidad", "Canto", "Altura" };
+        static Parameter Param(Element e, string[] nombres) { foreach (var n in nombres) { var p = e.LookupParameter(n); if (p != null && !p.IsReadOnly && p.StorageType == StorageType.Double) return p; } return null; }
+
+        public static Result Ejecutar(UIDocument uidoc, string nombre, bool columnas)
+        {
+            var doc = uidoc.Document; var log = new List<string>();
+            string f = App.ArchivoEnvio(nombre);
+            if (!File.Exists(f)) { TaskDialog.Show("EstructuraPro", $"Todavía no hay un envío de {(columnas ? "columnas" : "vigas")}.\n\nEn EstructuraPro pulsa «Enviar columnas y vigas a Revit».\nSe busca en:\n" + f); return Result.Cancelled; }
+            JsonElement raiz;
+            try { raiz = JsonDocument.Parse(File.ReadAllText(f)).RootElement; }
+            catch (Exception ex) { TaskDialog.Show("EstructuraPro", "No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
+            var lista = raiz.GetProperty(columnas ? "columnas" : "vigas");
+            int creados = 0, conjuntos = 0;
+            using (var t = new Transaction(doc, "EstructuraPro · " + (columnas ? "columnas" : "vigas")))
+            {
+                t.Start();
+                var fo = t.GetFailureHandlingOptions(); fo.SetFailuresPreprocessor(new SinAvisos()); t.SetFailureHandlingOptions(fo);
+                var cat = columnas ? BuiltInCategory.OST_StructuralColumns : BuiltInCategory.OST_StructuralFraming;
+                var viejos = new FilteredElementCollector(doc).OfCategory(cat).WhereElementIsNotElementType()
+                    .Where(e => (e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? "").StartsWith("EPRO:")).Select(e => e.Id).ToList();
+                if (viejos.Count > 0) { doc.Delete(viejos); log.Add($"Reemplazados {viejos.Count} elementos del envío anterior."); }
+
+                var baseSym = Familia(doc, cat, columnas ? new[] { "column", "columna" } : new[] { "beam", "viga" }, log);
+                if (baseSym == null) { t.RollBack(); TaskDialog.Show("EstructuraPro", string.Join("\n", log) + "\n\nCarga una familia rectangular de hormigón (columna o viga) con parámetros b y h y vuelve a intentarlo."); return Result.Failed; }
+                if (!baseSym.IsActive) { baseSym.Activate(); doc.Regenerate(); }
+                var tipos = new Dictionary<string, FamilySymbol>();
+                int enviados = lista.GetArrayLength();
+                foreach (var e in lista.EnumerateArray())
+                {
+                    string lab = T(e, "lab", T(e, "key"));
+                    try
+                    {
+                        double b = N(e, "b"), h = N(e, "h");
+                        string tn = columnas ? $"{T(e, "tipo", "C")} ({b * 100:0}x{h * 100:0})" : $"V ({b * 100:0}x{h * 100:0})";
+                        if (!tipos.TryGetValue(tn, out var sym)) { sym = TipoSeccion(doc, baseSym, tn, b, h); tipos[tn] = sym; }
+                        FamilyInstance fi = columnas ? CrearColumna(doc, sym, e) : CrearViga(doc, sym, e);
+                        fi.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set("EPRO:" + T(e, "key"));
+                        fi.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.Set(lab);
+                        doc.Regenerate();
+                        creados++;
+                        conjuntos += columnas ? ArmarColumna(doc, fi, e, log) : ArmarViga(doc, fi, e, log);
+                    }
+                    catch (Exception ex) { log.Add($"{lab}: {ex.Message}"); }
+                }
+                t.Commit();
+            }
+            TaskDialog.Show("EstructuraPro", $"Listo: {creados} {(columnas ? "columnas" : "vigas")} y {conjuntos} conjuntos de acero.\n" +
+                (columnas ? "Después pulsa «Vigas (último envío)»." : "") + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Take(15)) : ""));
+            return Result.Succeeded;
+        }
+
+        // ------------------------------------------------------------ familias, niveles
+        static FamilySymbol Familia(Document doc, BuiltInCategory cat, string[] palabras, List<string> log)
+        {
+            FamilySymbol Buscar() => new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).OfCategory(cat).Cast<FamilySymbol>()
+                .Where(s => Param(s, NomB) != null && Param(s, NomH) != null)
+                .OrderByDescending(s => (s.Family.Name.Contains("Concrete", StringComparison.OrdinalIgnoreCase) || s.Family.Name.Contains("hormig", StringComparison.OrdinalIgnoreCase) ? 2 : 0)
+                                      + (s.Family.Name.Contains("Rect", StringComparison.OrdinalIgnoreCase) ? 1 : 0)).FirstOrDefault();
+            var sym = Buscar(); if (sym != null) return sym;
+            foreach (var raizLib in new[] { @"C:\ProgramData\Autodesk\RVT 2027\Libraries", @"C:\ProgramData\Autodesk\RVT 2027" })
+            {
+                if (!Directory.Exists(raizLib)) continue;
+                var rfa = Directory.EnumerateFiles(raizLib, "*.rfa", SearchOption.AllDirectories)
+                    .Where(x => { var n = Path.GetFileNameWithoutExtension(x).ToLowerInvariant(); return palabras.Any(n.Contains) && n.Contains("rect") && (n.Contains("concrete") || n.Contains("hormig")); })
+                    .OrderBy(x => Path.GetFileName(x).StartsWith("M_", StringComparison.OrdinalIgnoreCase) ? 0 : 1).FirstOrDefault();
+                if (rfa != null && doc.LoadFamily(rfa, out _)) { log.Add("Familia cargada: " + Path.GetFileName(rfa)); sym = Buscar(); if (sym != null) return sym; }
+            }
+            log.Add("No hay familia rectangular de hormigón cargada ni en la biblioteca de Revit 2027.");
+            return null;
+        }
+
+        static FamilySymbol TipoSeccion(Document doc, FamilySymbol baseSym, string nombre, double b, double h)
+        {
+            var sym = new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().FirstOrDefault(s => s.Family.Id == baseSym.Family.Id && s.Name == nombre)
+                      ?? (FamilySymbol)baseSym.Duplicate(nombre);
+            Param(sym, NomB).Set(M(b)); Param(sym, NomH).Set(M(h));
+            if (!sym.IsActive) sym.Activate();
+            return sym;
+        }
+
+        static Level Nivel(Document doc, double zM)
+        {
+            double z = M(zM);
+            var todos = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+            var l = todos.FirstOrDefault(v => Math.Abs(v.Elevation - z) < M(0.01)); if (l != null) return l;
+            l = Level.Create(doc, z);
+            try { l.Name = $"EP {zM:0.00} m"; } catch { }
+            return l;
+        }
+
+        // ------------------------------------------------------------ creación
+        static FamilyInstance CrearColumna(Document doc, FamilySymbol sym, JsonElement e)
+        {
+            double z0 = N(e, "z0"), z1 = N(e, "z1");
+            var nb = Nivel(doc, z0); var nt = Nivel(doc, z1);
+            var fi = doc.Create.NewFamilyInstance(new XYZ(M(N(e, "x")), M(N(e, "y")), M(z0)), sym, nb, StructuralType.Column);
+            fi.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_PARAM)?.Set(nt.Id);
+            fi.get_Parameter(BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM)?.Set(0.0);
+            fi.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM)?.Set(0.0);
+            return fi;
+        }
+
+        static FamilyInstance CrearViga(Document doc, FamilySymbol sym, JsonElement e)
+        {
+            double z = N(e, "z"); var nv = Nivel(doc, z);
+            var c = Line.CreateBound(new XYZ(M(N(e, "x1")), M(N(e, "y1")), M(z)), new XYZ(M(N(e, "x2")), M(N(e, "y2")), M(z)));
+            var fi = doc.Create.NewFamilyInstance(c, sym, nv, StructuralType.Beam);
+            var zj = fi.get_Parameter(BuiltInParameter.Z_JUSTIFICATION); if (zj != null && !zj.IsReadOnly) zj.Set(0); // arriba
+            var zo = fi.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE); if (zo != null && !zo.IsReadOnly) zo.Set(0.0);
+            return fi;
+        }
+
+        // ------------------------------------------------------------ acero
+        static RebarHookType Gancho(Document doc, int angulo)
+        {
+            foreach (var g in new FilteredElementCollector(doc).OfClass(typeof(RebarHookType)).Cast<RebarHookType>())
+                if (Math.Abs(g.HookAngle - angulo) < 1) return g;
+            return null;
+        }
+
+        static Rebar Barra(Document doc, Element host, RebarBarType bt, IList<Curve> curvas, XYZ normal, RebarStyle estilo, ElementId gancho = null)
+        {
+            var td = new BarTerminationsData(doc);
+            if (gancho != null && gancho != ElementId.InvalidElementId) { td.HookTypeIdAtStart = gancho; td.HookTypeIdAtEnd = gancho; }
+            return Rebar.CreateFromCurves(doc, estilo, bt, host, normal, curvas, td, true, true);
+        }
+
+        // posiciones (m, ordenadas) → conjuntos de igual separación; crea un estribo por conjunto con su arreglo
+        static int Estribos(Document doc, Element host, RebarBarType bt, IList<double> pos, Func<double, IList<Curve>> lazo, XYZ eje, string marca, List<string> log)
+        {
+            var p = pos.OrderBy(v => v).ToList(); int n = 0, i = 0;
+            while (i < p.Count)
+            {
+                int j = i;
+                if (i + 1 < p.Count)
+                {
+                    double s = p[i + 1] - p[i]; j = i + 1;
+                    while (j + 1 < p.Count && Math.Abs((p[j + 1] - p[j]) - s) < 0.006) j++;
+                }
+                int cant = j - i + 1;
+                try
+                {
+                    var rb = Barra(doc, host, bt, lazo(p[i]), eje, RebarStyle.StirrupTie);
+                    if (rb != null)
+                    {
+                        if (cant > 1) rb.GetShapeDrivenAccessor().SetLayoutAsNumberWithSpacing(cant, M((p[j] - p[i]) / (cant - 1)), true, true, true);
+                        rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":est");
+                        n++;
+                    }
+                }
+                catch (Exception ex) { log.Add($"{marca} estribos: {ex.Message}"); break; }
+                i = j + 1;
+            }
+            return n;
+        }
+
+        static string IdBarra(double mm) => mm < 8.5 ? "8mm" : mm < 11 ? "3/8" : mm < 14 ? "1/2" : mm < 17.5 ? "5/8" : mm < 22 ? "3/4" : mm < 30 ? "1" : "1-3/8";
+
+        static int ArmarColumna(Document doc, FamilyInstance fi, JsonElement e, List<string> log)
+        {
+            string key = T(e, "key"), marca = "EPRO:" + key; int n = 0;
+            double cx = N(e, "x"), cy = N(e, "y"), z0 = N(e, "z0"), z1 = N(e, "z1"), b = N(e, "b"), h = N(e, "h"), rec = N(e, "rec", 0.04);
+            double dbe = N(e, "dbeMm", 9.5) / 1000.0;
+            var bte = Importador.Barra(doc, T(e, "dbe", "3/8"), N(e, "dbeMm", 9.5));
+            // longitudinales
+            var tipos = new Dictionary<string, RebarBarType>();
+            if (e.TryGetProperty("barras", out var barras))
+                foreach (var v in barras.EnumerateArray())
+                {
+                    double mm = N(v, "dbmm", 15.9); string id = IdBarra(mm);
+                    if (!tipos.TryGetValue(id, out var bt)) { bt = Importador.Barra(doc, id, mm); tipos[id] = bt; }
+                    var p0 = new XYZ(M(cx + N(v, "dx")), M(cy + N(v, "dy")), M(z0 + rec));
+                    var p1 = new XYZ(p0.X, p0.Y, M(z1 - rec));
+                    try
+                    {
+                        var rb = Barra(doc, fi, bt, new List<Curve> { Line.CreateBound(p0, p1) }, XYZ.BasisX, RebarStyle.Standard);
+                        if (rb != null) { rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":long"); n++; }
+                    }
+                    catch (Exception ex) { log.Add($"{T(e, "lab")} varilla: {ex.Message}"); break; }
+                }
+            // estribos por zonas desde la base
+            double H = z1 - z0, lo = Math.Max(N(e, "lo"), Math.Max(Math.Max(b, h), H / 6)), so = Math.Max(N(e, "so", 10), 5) / 100.0, sf = Math.Max(N(e, "sf", 20), 8) / 100.0;
+            lo = Math.Min(lo, H / 2);
+            var pos = new SortedSet<double>();
+            double z = 0.05; pos.Add(Math.Round(z, 3));
+            while (z + so <= lo + 1e-6) { z += so; pos.Add(Math.Round(z, 3)); }
+            while (z + sf <= H - lo + 1e-6) { z += sf; pos.Add(Math.Round(z, 3)); }
+            foreach (var q in pos.ToList()) pos.Add(Math.Round(H - q, 3));   // simétrico arriba
+            double ex = b / 2 - rec + dbe / 2 * 0, ey = h / 2 - rec;           // eje del estribo = cara menos recubrimiento
+            IList<Curve> Lazo(double zz)
+            {
+                double zA = M(z0 + zz);
+                var a = new XYZ(M(cx - ex), M(cy - ey), zA); var bb = new XYZ(M(cx + ex), M(cy - ey), zA);
+                var c = new XYZ(M(cx + ex), M(cy + ey), zA); var d = new XYZ(M(cx - ex), M(cy + ey), zA);
+                return new List<Curve> { Line.CreateBound(a, bb), Line.CreateBound(bb, c), Line.CreateBound(c, d), Line.CreateBound(d, a) };
+            }
+            n += Estribos(doc, fi, bte, pos.ToList(), Lazo, XYZ.BasisZ, marca, log);
+            return n;
+        }
+
+        static int ArmarViga(Document doc, FamilyInstance fi, JsonElement e, List<string> log)
+        {
+            string key = T(e, "key"), marca = "EPRO:" + key; int n = 0;
+            double x1 = N(e, "x1"), y1 = N(e, "y1"), x2 = N(e, "x2"), y2 = N(e, "y2"), z = N(e, "z");
+            double b = N(e, "b"), h = N(e, "h"), rec = N(e, "rec", 0.04), dbe = N(e, "dbeMm", 9.5) / 1000.0;
+            double Lc = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+            double dx = (x2 - x1) / Lc, dy = (y2 - y1) / Lc;
+            var d = new XYZ(dx, dy, 0); var nl = new XYZ(-dy, dx, 0);    // eje de la viga y su perpendicular horizontal
+            double sa = N(e, "apIzq", 0.15), sb = Lc - N(e, "apDer", 0.15), ln = Math.Max(sb - sa, 0.5);
+            XYZ P(double s, double t, double zz) => new XYZ(M(x1 + dx * s + nl.X * t), M(y1 + dy * s + nl.Y * t), M(zz));
+            double zSup = z - rec - dbe, zInf = z - h + rec + dbe;
+            double tmax = b / 2 - rec - dbe;
+            var tipos = new Dictionary<string, RebarBarType>();
+            RebarBarType Tipo(double mm) { string id = IdBarra(mm); if (!tipos.TryGetValue(id, out var bt)) { bt = Importador.Barra(doc, id, mm); tipos[id] = bt; } return bt; }
+
+            // n posiciones laterales repartidas en el ancho
+            IEnumerable<double> Lat(int k, double dmm)
+            {
+                double r = dmm / 2000.0, a = -(tmax - r), c = tmax - r;
+                if (k <= 1) return new[] { 0.0 };
+                return Enumerable.Range(0, k).Select(i => a + (c - a) * i / (k - 1));
+            }
+            void Recta(double s0, double s1, double t, double zz, double mm, int gancho0, int gancho1, string que)
+            {
+                // gancho0/1: +1 hacia arriba, -1 hacia abajo, 0 sin gancho
+                double leg = Math.Max(0.15, 12 * mm / 1000.0), r = mm / 2000.0;
+                var c = new List<Curve>(); var a0 = P(s0, t, zz); var a1 = P(s1, t, zz);
+                if (gancho0 != 0) c.Add(Line.CreateBound(P(s0, t, zz + gancho0 * leg), a0));
+                c.Add(Line.CreateBound(a0, a1));
+                if (gancho1 != 0) c.Add(Line.CreateBound(a1, P(s1, t, zz + gancho1 * leg)));
+                try
+                {
+                    var rb = Barra(doc, fi, Tipo(mm), c, nl, RebarStyle.Standard);
+                    if (rb != null) { rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":" + que); n++; }
+                }
+                catch (Exception ex) { log.Add($"{T(e, "lab")} {que}: {ex.Message}"); }
+            }
+
+            // corridas (con gancho de 90° dentro de las columnas)
+            foreach (var (cara, zz, sg) in new[] { ("sup", zSup, -1), ("inf", zInf, +1) })
+            {
+                var g = e.GetProperty(cara); int k = (int)N(g, "n"); double mm = N(g, "dbmm", 15.9);
+                if (k <= 0) continue;
+                foreach (var t in Lat(k, mm)) Recta(0.05, Lc - 0.05, t, zz + sg * 0 + (cara == "sup" ? -mm / 2000.0 : mm / 2000.0) * 0, mm, sg, sg, "corrida" + cara);
+            }
+            // bastones (segunda fila, hacia el interior de la sección)
+            if (e.TryGetProperty("bastones", out var bas))
+                foreach (var g in bas.EnumerateArray())
+                {
+                    string cara = T(g, "cara"), pos = T(g, "pos"); int k = (int)N(g, "n"); double mm = N(g, "dbmm", 15.9);
+                    double fila = mm / 1000.0 + 0.03;
+                    double zz = cara == "sup" ? zSup - fila : zInf + fila;
+                    double s0, s1;
+                    if (pos == "izq") { s0 = sa; s1 = Math.Min(sa + N(e, "Lb1", ln / 3), Lc - 0.05); }
+                    else if (pos == "der") { s1 = sb; s0 = Math.Max(sb - N(e, "Lb2", ln / 3), 0.05); }
+                    else { s0 = sa + ln / 4 - 0.15; s1 = sb - ln / 4 + 0.15; }
+                    foreach (var t in Lat(k, mm)) Recta(s0, s1, t, zz, mm, 0, 0, $"baston{cara}{pos}");
+                }
+            // acero lateral: n por cara, repartido en la altura
+            if (e.TryGetProperty("lat", out var lat) && lat.ValueKind == JsonValueKind.Object)
+            {
+                int k = (int)N(lat, "n"); double mm = N(lat, "dbmm", 12.7);
+                for (int i = 1; i <= k; i++)
+                {
+                    double zz = zInf + (zSup - zInf) * i / (k + 1);
+                    foreach (var t in new[] { -(tmax - mm / 2000.0), tmax - mm / 2000.0 }) Recta(0.05, Lc - 0.05, t, zz, mm, 0, 0, "lateral");
+                }
+            }
+            // estribos: posiciones desde la cara izquierda
+            if (e.TryGetProperty("estribos", out var est))
+            {
+                var pos = est.EnumerateArray().Select(v => sa + v.GetDouble()).ToList();
+                double tx = b / 2 - rec, za = z - rec, zb = z - h + rec;
+                IList<Curve> Lazo(double s)
+                {
+                    var a = P(s, -tx, zb); var bb = P(s, tx, zb); var c = P(s, tx, za); var dd = P(s, -tx, za);
+                    return new List<Curve> { Line.CreateBound(a, bb), Line.CreateBound(bb, c), Line.CreateBound(c, dd), Line.CreateBound(dd, a) };
+                }
+                n += Estribos(doc, fi, Importador.Barra(doc, IdBarra(N(e, "dbeMm", 9.5)), N(e, "dbeMm", 9.5)), pos, Lazo, d, marca, log);
+            }
+            return n;
+        }
+    }
+}
