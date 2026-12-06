@@ -267,7 +267,9 @@ namespace EstructuraProRevit
             double Lc = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
             double dx = (x2 - x1) / Lc, dy = (y2 - y1) / Lc;
             var d = new XYZ(dx, dy, 0); var nl = new XYZ(-dy, dx, 0);    // eje de la viga y su perpendicular horizontal
-            double sa = N(e, "apIzq", 0.15), sb = Lc - N(e, "apDer", 0.15), ln = Math.Max(sb - sa, 0.5);
+            double lnE = N(e, "ln"), sa = N(e, "apIzq", 0.15), sb = Lc - N(e, "apDer", 0.15);
+            if (lnE > 0.3 && lnE < Lc) { sa = (Lc - lnE) / 2; sb = Lc - sa; }   // caras de apoyo reales: luz libre del diseño centrada entre ejes
+            double ln = Math.Max(sb - sa, 0.5);
             XYZ P(double s, double t, double zz) => new XYZ(M(x1 + dx * s + nl.X * t), M(y1 + dy * s + nl.Y * t), M(zz));
             double zSup = z - rec - dbe, zInf = z - h + rec + dbe;
             double tmax = b / 2 - rec - dbe;
