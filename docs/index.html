@@ -3656,7 +3656,7 @@ function disColumna(base, ov) {
   if (!res) return { ...base, b, h, ok: false, err: 'Sección sin armado posible' };
   let nr = ov.nr || 2, nrb = ov.nrb || 2;
   const exigeAsh = cfg.sistema === 'porticos';
-  if (exigeAsh && !ov.nr && !res.estribos.cumple_ash) { nr = Math.min(4, res.estribos.ash[0].ramas_nec); nrb = Math.min(4, res.estribos.ash[1].ramas_nec); res = calcularColumnaLocal(dat(pick.n, pick.db, nr, nrb)); }
+  if (exigeAsh && !ov.nr && !res.estribos.cumple_ash) { nr = Math.min(6, res.estribos.ash[0].ramas_nec); nrb = Math.min(6, res.estribos.ash[1].ramas_nec); res = calcularColumnaLocal(dat(pick.n, pick.db, nr, nrb)); }
   const ok = res.cumple_flexocompresion && res.cumple_cuantia && res.estribos.cumple_corte && (!exigeAsh || res.estribos.cumple_ash);
   return { ...base, b, h, n: pick.n, db: pick.db, filas: ov.filas, nr, nrb, dbe: ov.dbe || 0.95, vu: ov.vu || 0, res, ok, ov: !!(ov.b || ov.h || ov.n || ov.dbe || ov.vu || ov.nr || ov.filas) };
 }
@@ -5075,6 +5075,10 @@ function solucionesColumna(r) {
   const prueba = (titulo, detalle, ov) => { const x = disColumna(base, { ...ov0, ...ov }); cands.push({ titulo, detalle, patch: ov, ov: { ...ov0, ...ov }, x, ok: x.ok, info: x.res ? `${x.b}×${x.h} · ${x.res.rotulo_acero} · ${x.res.estribos.rotulo_estribos}${x.nr > 2 || x.nrb > 2 ? ` · ${x.nr}×${x.nrb} ramas` : ''}` : (x.err || '') }); };
   const f = fallasColumna(r).join(' ');
   if (/Cortante|Ash/.test(f)) {
+    const res0 = (S.cd[r.key] && S.sel.columnas === r.key && typeof CPRO !== 'undefined' && CPRO.res) || base.res, ae = res0?.estribos?.ash; if (S.cfg.sistema === 'porticos' && ae && res0.estribos.cumple_ash === false) {
+      const nb = Math.min(6, ae[0].ramas_nec), nh = Math.min(6, ae[1].ramas_nec);
+      prueba(`Estribos con ${nb} ramas en b y ${nh} en h (lo que pide Ash)`, `La E.060 21.6.4.4 pide Ash = ${fx(ae[0].ash_req_adoptado)} cm² en b y ${fx(ae[1].ash_req_adoptado)} cm² en h con la separación actual: ${nb} y ${nh} ramas de Ø${(base.dbe || 0.95) >= 1.2 ? '1/2' : '3/8'}" lo cubren (ramas interiores con ganchos o estribos superpuestos).`, { nr: nb, nrb: nh, n: r.n, db: r.db });
+    }
     prueba('Estribos de 3 ramas en cada dirección', 'Agrega una rama interior (gancho o estribo) en cada dirección.', { nr: 3, nrb: 3, n: r.n, db: r.db });
     prueba('Estribos de 4 ramas en cada dirección', 'Dos estribos cerrados superpuestos o un estribo con dos ganchos.', { nr: 4, nrb: 4, n: r.n, db: r.db });
     prueba('Estribos de Ø1/2"', 'Aumenta el área de cada rama de 0.71 a 1.29 cm².', { dbe: 1.27, n: r.n, db: r.db });
