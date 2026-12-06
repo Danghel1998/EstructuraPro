@@ -23,6 +23,18 @@ namespace EstructuraProRevit
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Estr.Ejecutar(data.Application.ActiveUIDocument, "vigas.json", false);
     }
 
+    [Transaction(TransactionMode.Manual)]
+    public class CmdVigasCim : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Estr.Ejecutar(data.Application.ActiveUIDocument, "vigas_cimentacion.json", false);
+    }
+
+    [Transaction(TransactionMode.Manual)]
+    public class CmdLosas : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Losas.Ejecutar(data.Application.ActiveUIDocument);
+    }
+
     static class Estr
     {
         static double M(double m) => UnitUtils.ConvertToInternalUnits(m, UnitTypeId.Meters);
@@ -33,9 +45,9 @@ namespace EstructuraProRevit
 
         public static Result Ejecutar(UIDocument uidoc, string nombre, bool columnas)
         {
-            var doc = uidoc.Document; var log = new List<string>();
+            var doc = uidoc.Document; var log = new List<string>(); bool vc = nombre.StartsWith("vigas_cim");
             string f = App.ArchivoEnvio(nombre);
-            if (!File.Exists(f)) { TaskDialog.Show("EstructuraPro", $"Todavía no hay un envío de {(columnas ? "columnas" : "vigas")}.\n\nEn EstructuraPro pulsa «Enviar columnas y vigas a Revit».\nSe busca en:\n" + f); return Result.Cancelled; }
+            if (!File.Exists(f)) { TaskDialog.Show("EstructuraPro", $"Todavía no hay un envío de {(columnas ? "columnas" : vc ? "vigas de cimentación" : "vigas")}.\n\nEn EstructuraPro pulsa el botón «Enviar … a Revit» correspondiente.\nSe busca en:\n" + f); return Result.Cancelled; }
             JsonElement raiz;
             try { raiz = JsonDocument.Parse(File.ReadAllText(f)).RootElement; }
             catch (Exception ex) { TaskDialog.Show("EstructuraPro", "No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
@@ -48,7 +60,7 @@ namespace EstructuraProRevit
                 var fo = t.GetFailureHandlingOptions(); fo.SetFailuresPreprocessor(new SinAvisos()); t.SetFailureHandlingOptions(fo);
                 var cat = columnas ? BuiltInCategory.OST_StructuralColumns : BuiltInCategory.OST_StructuralFraming;
                 var viejos = new FilteredElementCollector(doc).OfCategory(cat).WhereElementIsNotElementType()
-                    .Where(e => (e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? "").StartsWith("EPRO:")).Select(e => e.Id).ToList();
+                    .Where(e => { var c = e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? ""; return c.StartsWith("EPRO:") && (columnas || c.StartsWith("EPRO:VC:") == vc); }).Select(e => e.Id).ToList();
                 if (viejos.Count > 0) { doc.Delete(viejos); log.Add($"Reemplazados {viejos.Count} elementos del envío anterior."); }
 
                 var baseSym = Familia(doc, cat, columnas ? new[] { "column", "columna" } : new[] { "beam", "viga" }, log);
@@ -62,7 +74,7 @@ namespace EstructuraProRevit
                     try
                     {
                         double b = N(e, "b"), h = N(e, "h");
-                        string tn = columnas ? $"{T(e, "tipo", "C")} ({b * 100:0}x{h * 100:0})" : $"V ({b * 100:0}x{h * 100:0})";
+                        string tn = columnas ? $"{T(e, "tipo", "C")} ({b * 100:0}x{h * 100:0})" : $"{(vc ? "VC" : "V")} ({b * 100:0}x{h * 100:0})";
                         if (!tipos.TryGetValue(tn, out var sym)) { sym = TipoSeccion(doc, baseSym, tn, b, h); tipos[tn] = sym; }
                         FamilyInstance fi = columnas ? CrearColumna(doc, sym, e) : CrearViga(doc, sym, e);
                         fi.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set("EPRO:" + T(e, "key"));
@@ -75,7 +87,7 @@ namespace EstructuraProRevit
                 }
                 t.Commit();
             }
-            TaskDialog.Show("EstructuraPro", $"Listo: {creados} {(columnas ? "columnas" : "vigas")} y {conjuntos} conjuntos de acero.\n" +
+            TaskDialog.Show("EstructuraPro", $"Listo: {creados} {(columnas ? "columnas" : vc ? "vigas de cimentación" : "vigas")} y {conjuntos} conjuntos de acero.\n" +
                 (columnas ? "Después pulsa «Vigas (último envío)»." : "") + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
             return Result.Succeeded;
         }
@@ -331,6 +343,109 @@ namespace EstructuraProRevit
                 double zc = (za + zb) / 2, ey2 = (za - zb) / 2;
                 IList<Curve> Lazo(double s) => LazoGancho((u, w) => P(s, u, zc + w), tx, ey2, dbe);
                 n += Estribos(doc, fi, Importador.Barra(doc, IdBarra(N(e, "dbeMm", 9.5)), N(e, "dbeMm", 9.5)), pos, Lazo, d, marca, log);
+            }
+            return n;
+        }
+    }
+
+    static class Losas
+    {
+        static double M(double m) => UnitUtils.ConvertToInternalUnits(m, UnitTypeId.Meters);
+        static double N(JsonElement e, string k, double def = 0) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : def;
+        static string IdB(double mm) => mm < 5 ? "1/4" : mm < 7 ? "1/4" : mm < 8.5 ? "8mm" : mm < 11 ? "3/8" : mm < 14 ? "1/2" : mm < 17.5 ? "5/8" : mm < 22 ? "3/4" : "1";
+
+        public static Result Ejecutar(UIDocument uidoc)
+        {
+            var doc = uidoc.Document; var log = new List<string>(); string f = App.ArchivoEnvio("losas.json");
+            if (!File.Exists(f)) { TaskDialog.Show("EstructuraPro", "Todavía no hay un envío de losas.\n\nEn EstructuraPro pulsa «Enviar losas a Revit».\nSe busca en:\n" + f); return Result.Cancelled; }
+            JsonElement lista;
+            try { lista = JsonDocument.Parse(File.ReadAllText(f)).RootElement.GetProperty("losas"); }
+            catch (Exception ex) { TaskDialog.Show("EstructuraPro", "No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
+            int pisos = 0, barras = 0;
+            using (var t = new Transaction(doc, "EstructuraPro · losas"))
+            {
+                t.Start();
+                var fo = t.GetFailureHandlingOptions(); fo.SetFailuresPreprocessor(new SinAvisos()); t.SetFailureHandlingOptions(fo);
+                var viejos = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Floors).WhereElementIsNotElementType()
+                    .Where(e => (e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? "").StartsWith("EPRO:")).Select(e => e.Id).ToList();
+                if (viejos.Count > 0) { doc.Delete(viejos); log.Add($"Reemplazadas {viejos.Count} losas del envío anterior."); }
+                var baseTipo = new FilteredElementCollector(doc).OfClass(typeof(FloorType)).Cast<FloorType>().FirstOrDefault(x => !x.IsFoundationSlab);
+                if (baseTipo == null) { t.RollBack(); TaskDialog.Show("EstructuraPro", "El proyecto no tiene ningún tipo de losa (suelo). Crea uno y vuelve a intentarlo."); return Result.Failed; }
+                foreach (var e in lista.EnumerateArray())
+                {
+                    string st = e.TryGetProperty("story", out var sv) ? sv.GetString() : "";
+                    try
+                    {
+                        double h = N(e, "h", 0.20), z = N(e, "z"), x0 = N(e, "x0"), x1 = N(e, "x1"), y0 = N(e, "y0"), y1 = N(e, "y1");
+                        bool al = e.TryGetProperty("aligerada", out var av) && av.GetBoolean();
+                        string nom = $"Losa {(al ? "aligerada" : "maciza")} h={h * 100:0}";
+                        var tipo = new FilteredElementCollector(doc).OfClass(typeof(FloorType)).Cast<FloorType>().FirstOrDefault(x => x.Name == nom) ?? (FloorType)baseTipo.Duplicate(nom);
+                        var cs = CompoundStructure.CreateSimpleCompoundStructure(new List<CompoundStructureLayer> { new CompoundStructureLayer(M(h), MaterialFunctionAssignment.Structure, ElementId.InvalidElementId) });
+                        tipo.SetCompoundStructure(cs);
+                        var lvl = Nivel(doc, z);
+                        var lazo = new CurveLoop();
+                        var p = new[] { new XYZ(M(x0), M(y0), M(z)), new XYZ(M(x1), M(y0), M(z)), new XYZ(M(x1), M(y1), M(z)), new XYZ(M(x0), M(y1), M(z)) };
+                        for (int i = 0; i < 4; i++) lazo.Append(Line.CreateBound(p[i], p[(i + 1) % 4]));
+                        var fl = Floor.Create(doc, new List<CurveLoop> { lazo }, tipo.Id, lvl.Id);
+                        fl.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set("EPRO:LOSA:" + st);
+                        fl.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL)?.Set(1);
+                        fl.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM)?.Set(0.0);
+                        doc.Regenerate(); pisos++;
+                        barras += Acero(doc, fl, e, x0, x1, y0, y1, z, h, log, st);
+                    }
+                    catch (Exception ex) { log.Add($"{st}: {ex.Message}"); }
+                }
+                t.Commit();
+            }
+            TaskDialog.Show("EstructuraPro", $"Listo: {pisos} losas y {barras} conjuntos de acero.\nLas viguetas van en la dirección más corta de la planta; el acero negativo de apoyos no se modela." + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
+            return Result.Succeeded;
+        }
+
+        static Level Nivel(Document doc, double zM)
+        {
+            double z = M(zM);
+            var l = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().FirstOrDefault(v => Math.Abs(v.Elevation - z) < M(0.01)); if (l != null) return l;
+            l = Level.Create(doc, z); try { l.Name = $"EP {zM:0.00} m"; } catch { } return l;
+        }
+
+        // barras a lo largo de «alongX» repartidas a lo ancho (normal perpendicular); un conjunto por barra de la fila
+        static int Malla(Document doc, Floor fl, RebarBarType bt, bool alongX, double a0, double a1, double c0, double c1, double zz, double sep, int filas, double sepFila, string marca, List<string> log)
+        {
+            int n = 0;
+            for (int k = 0; k < filas; k++)
+            {
+                double off = c0 + 0.05 + k * sepFila, ext = Math.Max(c1 - c0 - 0.10 - (filas - 1) * sepFila, 0.1);
+                var pa = alongX ? new XYZ(M(a0), M(off), M(zz)) : new XYZ(M(off), M(a0), M(zz));
+                var pb = alongX ? new XYZ(M(a1), M(off), M(zz)) : new XYZ(M(off), M(a1), M(zz));
+                try
+                {
+                    var rb = Rebar.CreateFromCurves(doc, RebarStyle.Standard, bt, fl, alongX ? XYZ.BasisY : XYZ.BasisX, new List<Curve> { Line.CreateBound(pa, pb) }, new BarTerminationsData(doc), true, true);
+                    rb.GetShapeDrivenAccessor().SetLayoutAsMaximumSpacing(M(sep), M(ext), true, true, true);
+                    rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca); n++;
+                }
+                catch (Exception ex) { log.Add($"{marca}: {ex.Message}"); break; }
+            }
+            return n;
+        }
+
+        static int Acero(Document doc, Floor fl, JsonElement e, double x0, double x1, double y0, double y1, double z, double h, List<string> log, string st)
+        {
+            int n = 0; bool dirY = e.TryGetProperty("dir", out var dv) && dv.GetString() == "y";
+            if (e.TryGetProperty("inf", out var inf) && inf.ValueKind == JsonValueKind.Object)
+            {
+                double mm = N(inf, "dbmm", 12.7), sep = Math.Max(N(inf, "sep", 0.4), 0.1); int filas = Math.Max(1, (int)N(inf, "n", 1));
+                var bt = Importador.Barra(doc, IdB(mm), mm);
+                double zz = z - h + 0.03 + mm / 2000.0, rec = 0.03;
+                // viguetas a lo largo de la dirección corta: barras paralelas a ella, repartidas en la otra
+                n += dirY ? Malla(doc, fl, bt, false, y0 + rec, y1 - rec, x0, x1, zz, sep, filas, 0.06, "EPRO:LOSA:" + st + ":inf", log)
+                          : Malla(doc, fl, bt, true, x0 + rec, x1 - rec, y0, y1, zz, sep, filas, 0.06, "EPRO:LOSA:" + st + ":inf", log);
+            }
+            if (e.TryGetProperty("temp", out var tp) && tp.ValueKind == JsonValueKind.Object)
+            {
+                double mm = N(tp, "dbmm", 6.4), sep = Math.Max(N(tp, "sep", 0.25), 0.1);
+                var bt = Importador.Barra(doc, "1/4", mm); double zz = z - 0.03 - mm / 2000.0, rec = 0.03;
+                n += dirY ? Malla(doc, fl, bt, true, x0 + rec, x1 - rec, y0, y1, zz, sep, 1, 0, "EPRO:LOSA:" + st + ":temp", log)
+                          : Malla(doc, fl, bt, false, y0 + rec, y1 - rec, x0, x1, zz, sep, 1, 0, "EPRO:LOSA:" + st + ":temp", log);
             }
             return n;
         }

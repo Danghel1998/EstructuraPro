@@ -29,6 +29,10 @@ namespace EstructuraProRevit
             var p2 = app.CreateRibbonPanel(tab, "Superestructura");
             p2.AddItem(new PushButtonData("epColumnas", "Columnas\n(último envío)", dll, "EstructuraProRevit.CmdColumnas")
             { ToolTip = "Crea las columnas con varillas y estribos desde el último envío de EstructuraPro." });
+            p2.AddItem(new PushButtonData("epVigasCim", "Vigas de\ncimentación", dll, "EstructuraProRevit.CmdVigasCim")
+            { ToolTip = "Crea las vigas de cimentación (conexión entre zapatas) con su acero desde el último envío." });
+            p2.AddItem(new PushButtonData("epLosas", "Losas\n(último envío)", dll, "EstructuraProRevit.CmdLosas")
+            { ToolTip = "Crea las losas por piso con su acero principal y de temperatura desde el último envío." });
             p2.AddItem(new PushButtonData("epVigas", "Vigas\n(último envío)", dll, "EstructuraProRevit.CmdVigas")
             { ToolTip = "Crea las vigas con acero corrido, bastones, lateral y estribos desde el último envío." });
             return Result.Succeeded;

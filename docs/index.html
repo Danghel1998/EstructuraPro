@@ -89,6 +89,8 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
       <button class="btn wide" id="rvtZap">Enviar zapatas a Revit</button>
       <button class="btn wide" id="rvtCol">Enviar columnas a Revit</button>
       <button class="btn wide" id="rvtVig">Enviar vigas a Revit</button>
+      <button class="btn wide" id="rvtVC">Enviar vigas de cimentación a Revit</button>
+      <button class="btn wide" id="rvtLos">Enviar losas a Revit</button>
       <div class="mute" style="font-size:11.5px;margin-top:4px">Luego, en Revit: pestaña <b>EstructuraPro</b> → <b>Zapatas</b>, <b>Columnas</b> o <b>Vigas (último envío)</b>.</div></div>
     <ul class="notas">
       <li>Leer de ETABS usa el ETABS que tengas abierto con el análisis corrido (puente de la app de escritorio).</li>
@@ -5603,17 +5605,52 @@ function revitVigas() {
   }
   return out.length ? { archivo: 'vigas.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm', fc: S.cfg.fc, fy: S.cfg.fy, vigas: out } : null;
 }
+// ----- Revit: vigas de cimentación y losas -----
+function armaTxt(t) { const m = /(\d+)\s*Ø\s*([\d\/\-]+)/.exec(String(t || '')); return m && BARS[m[2]] ? { n: +m[1], dbmm: +(BARS[m[2]].d * 10).toFixed(1) } : null; }
+function revitVC() {
+  const r3 = (v) => Math.round(v * 1000) / 1000, out = [], cfg = S.cfg, dbDef = BARS[cfg.dbVC] || BARS['3/4'];
+  for (const v of S.R.vcim || []) {
+    let za = S.R.zapatas.find((z) => z.key === v.fromKey), zb = S.R.zapatas.find((z) => z.key === v.toKey); if (!za?.p || !zb?.p) continue;
+    const horiz = Math.abs(za.p.y - zb.p.y) < Math.abs(za.p.x - zb.p.x); if (horiz ? za.p.x > zb.p.x : za.p.y > zb.p.y) [za, zb] = [zb, za];
+    const a = za.p, b = zb.p, L = Math.hypot(b.x - a.x, b.y - a.y), ha = (horiz ? za.cx : za.cy || 0.3) / 2 || 0.15, hb = (horiz ? zb.cx : zb.cy || 0.3) / 2 || 0.15, ln = Math.max(L - ha - hb, 0.5);
+    const bw = v.b > 3 ? v.b / 100 : v.b || 0.4, hv = v.h > 3 ? v.h / 100 : v.h || 0.6;
+    const sup = armaTxt(v.sup) || { n: v.nT || 2, dbmm: dbDef.d * 10 }, inf = armaTxt(v.inf) || { n: v.nB || 2, dbmm: dbDef.d * 10 };
+    const s = Math.max(0.05, (v.s || 15) / 100), nE = Math.max(1, Math.ceil((ln - 0.1) / s - 1e-6)), q = new Set(); for (let k = 0; k <= nE; k++) q.add(r3(0.05 + (ln - 0.1) * k / nE));
+    out.push({ key: 'VC:' + v.key, lab: v.lab, story: 'Cimentación', x1: r3(a.x), y1: r3(a.y), x2: r3(b.x), y2: r3(b.y), z: 0, b: r3(bw), h: r3(hv), rec: cfg.rec / 100, apIzq: r3(ha), apDer: r3(hb), ln: r3(ln), Lb1: 0, Lb2: 0,
+      sup, inf, bastones: [], lat: v.nl > 0 ? { n: v.nl, dbmm: 12.7 } : null, dbeMm: 9.5, estribos: [...q].sort((x, y) => x - y) });
+  }
+  return out.length ? { archivo: 'vigas_cimentacion.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm', fc: S.cfg.fc, fy: S.cfg.fy, vigas: out } : null;
+}
+function revitLosas() {
+  const r = calcLosa(S.losa || L0); if (!r || !r.Ls) return null;
+  const G = S.geo, r3 = (v) => Math.round(v * 1000) / 1000, pisos = {};
+  for (const v of Object.values(G.V || {})) {
+    const a = G.P[v.i], b = G.P[v.j]; if (!a || !b) continue;
+    const p = pisos[v.st] || (pisos[v.st] = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z: -1e9 });
+    for (const q of [a, b]) { p.x0 = Math.min(p.x0, q.x); p.x1 = Math.max(p.x1, q.x); p.y0 = Math.min(p.y0, q.y); p.y1 = Math.max(p.y1, q.y); p.z = Math.max(p.z, q.z); }
+  }
+  const pos = r.Tm.reduce((m, t) => { const a = armaTxt(t.arm), s = /@\s*([\d.]+)/.exec(t.arm); return (!m || t.As > m.As) ? { As: t.As, a, sep: s ? +s[1] : 0, txt: t.arm } : m; }, null);
+  let inf = null;
+  if (r.al) inf = pos.a ? { n: pos.a.n, dbmm: pos.a.dbmm, sep: 0.40 } : null;
+  else { const m = /Ø\s*([\d\/\-]+)"?\s*@\s*([\d.]+)/.exec(pos.txt); if (m && BARS[m[1]]) inf = { n: 1, dbmm: +(BARS[m[1]].d * 10).toFixed(1), sep: +m[2] }; }
+  const out = Object.entries(pisos).filter(([, p]) => p.x1 > p.x0 && p.y1 > p.y0).map(([st, p]) => ({
+    story: st, z: r3(p.z), x0: r3(p.x0), x1: r3(p.x1), y0: r3(p.y0), y1: r3(p.y1), h: r.h, aligerada: !!r.al,
+    dir: (p.x1 - p.x0) <= (p.y1 - p.y0) ? 'x' : 'y', inf, temp: r.al ? { dbmm: 6.4, sep: 0.25 } : null }));
+  return out.length ? { archivo: 'losas.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm', losas: out } : null;
+}
 async function enviarRevitUno(que) {
-  const d = que === 'columnas' ? revitColumnas() : revitVigas(); if (!d) { aviso('Primero carga un modelo con ' + que + ' diseñadas.'); return; }
+  const d = ({ columnas: revitColumnas, vigas: revitVigas, vc: revitVC, losas: revitLosas })[que](); if (!d) { aviso('Primero carga un modelo con ' + ({ vc: 'vigas de cimentación', losas: 'losas' }[que] || que) + ' diseñadas.'); return; }
   const url = urlCAD().replace('/api/cad', '/api/revit');
   try {
     const r = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(d) })).json(); if (r.error) throw new Error(r.error);
-    $('#rvtEst').textContent = '● ' + que + ' enviadas'; $('#rvtEst').className = 'ok';
-    logLinea(`Revit: ${d.archivo} guardado en ${r.ruta}. En Revit pulsa EstructuraPro → ${que === 'columnas' ? 'Columnas' : 'Vigas'} (último envío).`);
+    $('#rvtEst').textContent = '● ' + ({ vc: 'vigas de cimentación', losas: 'losas' }[que] || que) + ' enviadas'; $('#rvtEst').className = 'ok';
+    logLinea(`Revit: ${d.archivo} guardado en ${r.ruta}. En Revit pulsa EstructuraPro → ${({ columnas: 'Columnas', vigas: 'Vigas', vc: 'Vigas de cimentación', losas: 'Losas' })[que]} (último envío).`);
   } catch (e) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' })); a.download = d.archivo; a.click(); logLinea('Revit: sin la app de escritorio, se descargó ' + d.archivo); }
 }
 $('#rvtCol').addEventListener('click', () => enviarRevitUno('columnas'));
 $('#rvtVig').addEventListener('click', () => enviarRevitUno('vigas'));
+$('#rvtVC').addEventListener('click', () => enviarRevitUno('vc'));
+$('#rvtLos').addEventListener('click', () => enviarRevitUno('losas'));
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------
 function modeloEjemplo() {
