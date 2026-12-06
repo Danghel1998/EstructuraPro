@@ -70,7 +70,7 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
   <div class="mn"><button>Ver</button><div class="mnl"><button data-act="m3d">Vista 3D al costado</button></div></div>
   <span class="sp"></span><span class="mtit">EstructuraPro · Diseño E.060 desde ETABS</span>
 </div>
-<aside id="izq">
+<aside id="izq"><div id="izqGrip" title="Arrastra para cambiar el ancho · doble clic para ocultar o mostrar"></div>
   <div class="nb" id="nbIzq"><button data-t="etabs" class="on">ETABS</button><button data-t="datos">Datos</button><button data-t="par">Parámetros</button></div>
   <div class="nbp on" id="t-etabs">
     <div class="est" id="est"><i></i><span>Sin datos</span></div>
@@ -207,6 +207,8 @@ input,select{min-height:26px;padding:2px 6px;border-radius:2px;border:1px solid 
 .mtit{font-size:12px;color:var(--mute);padding-right:8px}#menubar .sp{flex:1}
 /* panel izquierdo con pestañas */
 #izq{grid-area:izq;border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+#izq{position:relative}#izqGrip{position:absolute;top:0;right:0;bottom:0;width:6px;cursor:ew-resize;z-index:5}#izqGrip:hover,#izqGrip.on{background:color-mix(in srgb,var(--sel) 35%,transparent)}
+body.izq0 #izq>*:not(#izqGrip){display:none}
 .nb{display:flex;gap:0;padding:4px 4px 0;border-bottom:1px solid var(--line);flex:none}.nb button{border:1px solid transparent;border-bottom:0;background:#e9e9e9;padding:4px 10px;font-size:13px;cursor:pointer;margin-right:-1px}.nb button.on{background:var(--bg);border-color:var(--line);position:relative;top:1px;padding-bottom:5px}
 .nbp{display:none;overflow:auto;padding:12px;flex:1}.nbp.on{display:block}
 .est{display:flex;gap:6px;align-items:center;font-size:15px;font-weight:700;color:var(--bad)}.est i{width:9px;height:9px;border-radius:50%;background:currentColor}.est.on{color:var(--ok)}
@@ -4298,6 +4300,26 @@ document.addEventListener('click', (e) => {
     bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', () => bar.removeEventListener('pointermove', mv), { once: true });
   });
   bar.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) fija($('#consola').getBoundingClientRect().height > 60 ? 23 : 120); });
+})();
+
+// ---------- panel izquierdo: ancho ajustable ----------
+(() => {
+  const g = $('#izqGrip'); let ult = 360;
+  const fija = (w, guardar = true) => {
+    const v = Math.round(Math.max(0, Math.min(innerWidth * 0.5, w)));
+    document.body.classList.toggle('izq0', v < 40); const real = v < 40 ? 8 : v;
+    document.documentElement.style.setProperty('--izq', real + 'px'); document.body.style.setProperty('--izq', real + 'px');
+    if (v >= 40) ult = v;
+    if (guardar) try { localStorage.setItem('epro_izq', v); } catch (e) {}
+  };
+  try { const v = localStorage.getItem('epro_izq'); if (v !== null && v !== '') fija(+v, false); } catch (e) {}
+  g.addEventListener('pointerdown', (e) => {
+    g.setPointerCapture(e.pointerId); g.classList.add('on');
+    const mv = (ev) => fija(ev.clientX < 120 ? (ev.clientX < 40 ? 0 : 220) : ev.clientX);
+    g.addEventListener('pointermove', mv);
+    g.addEventListener('pointerup', () => { g.removeEventListener('pointermove', mv); g.classList.remove('on'); }, { once: true });
+  });
+  g.addEventListener('dblclick', () => fija(document.body.classList.contains('izq0') ? ult : 0));
 })();
 
 // ===================== Zapatas: motor ZapatasPro integrado =====================
