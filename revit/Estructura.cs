@@ -216,12 +216,12 @@ namespace EstructuraProRevit
             while (z + so <= lo + 1e-6) { z += so; pos.Add(Math.Round(z, 3)); }
             while (z + sf <= H - lo + 1e-6) { z += sf; pos.Add(Math.Round(z, 3)); }
             foreach (var q in pos.ToList()) pos.Add(Math.Round(H - q, 3));   // simétrico arriba
-            double ex = b / 2 - rec + dbe / 2 * 0, ey = h / 2 - rec;           // eje del estribo = cara menos recubrimiento
+            double exr = b / 2 - rec, eyr = h / 2 - rec;           // eje del estribo = cara menos recubrimiento
             IList<Curve> Lazo(double zz)
             {
                 double zA = M(z0 + zz);
-                var a = new XYZ(M(cx - ex), M(cy - ey), zA); var bb = new XYZ(M(cx + ex), M(cy - ey), zA);
-                var c = new XYZ(M(cx + ex), M(cy + ey), zA); var d = new XYZ(M(cx - ex), M(cy + ey), zA);
+                var a = new XYZ(M(cx - exr), M(cy - eyr), zA); var bb = new XYZ(M(cx + exr), M(cy - eyr), zA);
+                var c = new XYZ(M(cx + exr), M(cy + eyr), zA); var d = new XYZ(M(cx - exr), M(cy + eyr), zA);
                 return new List<Curve> { Line.CreateBound(a, bb), Line.CreateBound(bb, c), Line.CreateBound(c, d), Line.CreateBound(d, a) };
             }
             n += Estribos(doc, fi, bte, pos.ToList(), Lazo, XYZ.BasisZ, marca, log);
