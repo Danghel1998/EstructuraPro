@@ -4004,7 +4004,7 @@ function recalcular() {
   }
   S.ms = performance.now() - t0;
 }
-function recalcCim() { try { const c = procCimentacion(); S.R.zapatas = c.zap; S.vcBase = c.vc; S.R.vcim = c.vc.map(vcEfectiva); for (const z of S.R.zapatas) { const zd = S.zd?.[z.key]; if (zd) z.okZP = zd.res.ok; } for (const zd of Object.values(S.zd || {})) if (zd.tipo !== 'aislada') { const z = S.R.zapatas.find((x) => x.key === zd.c2); if (z) z.okZP = zd.res.ok; } } catch (err) { console.error(err); S.R.zapatas = []; S.R.vcim = []; aviso('Error al procesar la cimentación: ' + err.message); } }
+function recalcCim() { try { const c = procCimentacion(); S.R.zapatas = c.zap; S.vcBase = c.vc; S.R.vcim = vcVisibles(); for (const z of S.R.zapatas) { const zd = S.zd?.[z.key]; if (zd) z.okZP = zd.res.ok; } for (const zd of Object.values(S.zd || {})) if (zd.tipo !== 'aislada') { const z = S.R.zapatas.find((x) => x.key === zd.c2); if (z) z.okZP = zd.res.ok; } } catch (err) { console.error(err); S.R.zapatas = []; S.R.vcim = []; aviso('Error al procesar la cimentación: ' + err.message); } }
 function cargar(T, fuente, P) {
   S.T = T; S.fuente = fuente; S.zd = {}; ZP.cur = null; S.vd = {}; S.cd = {}; S.ov = { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }; S.sel = {}; S.piso = {}; if (!P) S.ejes = { x: [], y: [] };
   if (P) { S.mapaGuardado = P.mapa || S.mapaGuardado; Object.assign(S.cfg, P.cfg || {}); if (P.rot) S.rot = P.rot; S.zd = P.zd || {}; S.vd = P.vd || {}; S.cd = P.cd || {}; Object.assign(S.ov, P.ov || {}); S.sel = P.sel || {}; S.piso = P.piso || {}; S.losa = P.losa || S.losa; S.esc = P.esc || S.esc; S.ejes = P.ejes || { x: [], y: [] }; }
@@ -4127,7 +4127,7 @@ function dibujarPlanta(id, L, box = $('#planFig')) {
       items.forEach(({ r, p }) => { s += `<rect x="${X(p.x) - r.cx * sc / 2}" y="${Y(p.y) - r.cy * sc / 2}" width="${r.cx * sc}" height="${r.cy * sc}" fill="var(--ink)" pointer-events="none"/>`; });
     }
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Planta ${esc(piso)}">${s}</svg>`;
-    $$('g[data-k]', box).forEach((g) => g.addEventListener('click', () => { if (id === 'zapatas') { if (!g.dataset.k.includes('>') && g.dataset.k !== '__pl') elegirZapata(g.dataset.k); return; } if (id === 'vigas') { elegirViga(g.dataset.k); return; } if (id === 'columnas') { elegirColumna(g.dataset.k); return; } S.sel[id] = g.dataset.k; renderMod(id); }));
+    $$('g[data-k]', box).forEach((g) => g.addEventListener('click', () => { if (id === 'zapatas') { if (g.dataset.k === '__pl') { const q = geoZap().rects.find((x) => x.key === '__pl'); if (q?.ids?.length) { S.sel.zapatas = q.ids.includes(S.sel.zapatas) ? S.sel.zapatas : q.ids[0]; ZP.cur = { c1: S.sel.zapatas, tipo: 'aislada', c2: '' }; renderZapatas(); refrescarGeo(); try { $('#zPlatea')?.scrollIntoView({ block: 'nearest' }); } catch (e) {} } return; } if (!g.dataset.k.includes('>')) elegirZapata(g.dataset.k); return; } if (id === 'vigas') { elegirViga(g.dataset.k); return; } if (id === 'columnas') { elegirColumna(g.dataset.k); return; } S.sel[id] = g.dataset.k; renderMod(id); }));
   };
   draw(); if (box._ro) box._ro.disconnect(); box._ro = new ResizeObserver(() => draw()); box._ro.observe(box);
 }
@@ -4646,6 +4646,9 @@ function resumenZP() {
   if (t === 'conectada' && s?.strap) { const st = s.strap, inch = s.dbMain.inches || '', ti = st.rebarTrans?.inches || '3/8"'; strap = { b: st.width, h: st.height, sup: `${st.n_bars_top}Ø${inch}`, inf: `${st.n_bars_bottom}Ø${inch}`, est: `Ø${ti} @${m2s(st.stirrup_spacing_cm)}`, Mt: st.Mu_top / 9.80665, Vu: st.Vu / 9.80665, ok: st.pass_ductility_top && st.pass_ductility_bottom, nl: 0 }; }
   return { tipo: t, dims, kg: o.rebarSchedule?.totalWeight_kg || 0, acero, ok, strap };
 }
+// vigas de cimentación que quedan entre dos columnas dentro de la platea: la platea ya las amarra, no se diseñan
+const vcEnPlatea = (v) => { const pk = S.cfg.platea?.keys; return !!S.cfg.platea && (!pk || (pk.includes(v.fromKey) && pk.includes(v.toKey))); };
+const vcVisibles = () => (S.vcBase || []).map(vcEfectiva).filter((v) => !vcEnPlatea(v));
 function vcEfectiva(v) {
   const zd = S.zd[v.fromKey];
   if (zd && zd.tipo === 'conectada' && zd.c2 === v.toKey && zd.res?.strap) { const s = zd.res.strap; return cuantiaVC({ ...v, b: s.b, h: s.h, sup: s.sup, inf: s.inf, est: s.est, Mt: s.Mt, Vu: s.Vu, nl: 0, ok: s.ok, zp: true }, S.ov?.vcim?.[v.key]); }
@@ -4659,7 +4662,7 @@ function guardarZP() {
   const prevZ = S.zd[k]; if (prevZ?.c2 && (prevZ.c2 !== ZP.cur.c2 || ZP.cur.tipo === 'aislada')) { const zz = S.R.zapatas.find((z) => z.key === prevZ.c2); if (zz && !S.zd[zz.key]) delete zz.okZP; }
   S.zd[k] = { tipo: ZP.cur.tipo, c2: ZP.cur.c2, data: clon(ZP.ctl.data), res };
   for (const z of S.R.zapatas) { if (z.key === k || (ZP.cur.tipo !== 'aislada' && z.key === ZP.cur.c2)) z.okZP = res.ok; }
-  S.R.vcim = (S.vcBase || []).map(vcEfectiva);
+  S.R.vcim = vcVisibles();
   refrescarGeo();
   const pb = $('#zPredim'); if (pb) { pb.parentElement.querySelectorAll('.solb').forEach((x) => x.remove()); if (!res.ok) pb.insertAdjacentHTML('afterend', solBtn(k)); }
 }
@@ -5249,8 +5252,8 @@ function abrirSoluciones(mod, key) {
     if (mod === 'columnas') { S.ov.columnas[key] = c.ov; delete S.cd[key]; const i = S.R.columnas.findIndex((x) => x.key === key); S.R.columnas[i] = disColumna(r, c.ov); delete S.R.columnas[i].okZP; elegirColumna(key); }
     else if (mod === 'vigas') { S.ov.vigas[key] = { ...(S.ov.vigas[key] || {}), tor: c.D.tipoTorsion === 'compatibilidad' ? 'compat' : 'equil' }; S.vd[key] = clon(c.D); const i = S.R.vigas.findIndex((x) => x.key === key); S.R.vigas[i] = disViga(r, {}); elegirViga(key); }
     else if (mod === 'zapatas') {
-      if (c.platea) { const ks = c.keys; if (ks) ks.forEach((k) => { delete S.zd[k]; }); S.cfg.platea = ks ? { v: 0, keys: ks } : { v: 0 }; guardar(); const pl0 = calcPlatea({ keys: ks }); S.R.zapatas.forEach((z) => { if (!ks || ks.includes(z.key)) z.okZP = !!pl0?.ok; }); navHTML(); renderZapatas(); refrescarGeo(); }
-      else { if (S.cfg.platea) { delete S.cfg.platea; guardar(); S.R.zapatas.forEach((z) => { delete z.okZP; }); } ZP.cur = { c1: key, tipo: c.tipo, c2: c.c2 }; ZP.ctl.data = clon(c.zdata); recalcZP(); renderZapatas(); refrescarGeo(); }
+      if (c.platea) { const ks = c.keys; if (ks) ks.forEach((k) => { delete S.zd[k]; }); S.cfg.platea = ks ? { v: 0, keys: ks } : { v: 0 }; guardar(); S.R.vcim = vcVisibles(); const pl0 = calcPlatea({ keys: ks }); S.R.zapatas.forEach((z) => { if (!ks || ks.includes(z.key)) z.okZP = !!pl0?.ok; }); navHTML(); renderZapatas(); refrescarGeo(); }
+      else { if (S.cfg.platea) { delete S.cfg.platea; guardar(); S.R.vcim = vcVisibles(); S.R.zapatas.forEach((z) => { delete z.okZP; }); } ZP.cur = { c1: key, tipo: c.tipo, c2: c.c2 }; ZP.ctl.data = clon(c.zdata); recalcZP(); renderZapatas(); refrescarGeo(); }
     }
     else { S.ov.muros[key] = c.ov; const i = S.R.muros.findIndex((x) => x.key === key); S.R.muros[i] = disMuro(r, c.ov); S.sel.muros = key; renderMod('muros'); }
     let extra = ''; if (gem.length && $('#solTodos', m)?.checked) { let ok = 0; for (const g of gem) if (aplicarEn(mod, g, c)) ok++; extra = ` También en ${gem.length} piso(s) iguales (${ok} cumplen).`; }
@@ -5486,8 +5489,8 @@ function pintarPlatea() {
   <tr><td>Presión crítica</td><td class="n">${f(g.qmax / 10, 3)} kg/cm² ≤ ${f(g.lim / 10, 3)} (${esc(g.lab)}) ${pill(pl.okS)}</td></tr><tr><td>Punzonamiento (peor columna)</td><td class="n">${f(Math.max(...pl.punz.map((q) => q.r)) * 100, 0)} % ${pill(pl.okP)}</td></tr><tr><td>Corte en voladizo</td><td class="n">${f(pl.cort.Vu)} ≤ ${f(pl.cort.cap)} t/m ${pill(pl.cort.ok)}</td></tr>
   <tr><td>Concreto · acero aprox.</td><td class="n">${f(pl.m3, 1)} m³ · ${f(pl.kg, 0)} kg</td></tr></tbody></table></div></div>
   <p class="mute" style="font-size:12.5px;margin:8px 0 0">Flexión: voladizo qu·v²/2 y tramos interiores qu·L²/10 por metro de franja; los momentos locales de ETABS se suman en valor absoluto (del lado seguro). Si pones un voladizo, se usa tal cual; si lo dejas en blanco, la app lo aumenta hasta que la presión cumpla.</p></div>`;
-  $('#plQuitar').onclick = () => { const ks = S.cfg.platea?.keys; delete S.cfg.platea; guardar(); if (ks) ks.forEach((k) => { delete S.zd[k]; }); else S.zd = {}; S.R.zapatas.forEach((z) => { if (!ks || ks.includes(z.key)) delete z.okZP; }); elegirZapata(ZP.cur.c1, undefined, undefined, true); navHTML(); refrescarGeo(); aviso('Se volvió al diseño por zapatas.'); };
-  $('#plV').onchange = (e) => { const x = num(e.target.value); S.cfg.platea = { ...S.cfg.platea, v: x > 0 ? x : 0 }; guardar(); pintarPlatea(); navHTML(); refrescarGeo(); };
+  $('#plQuitar').onclick = () => { const ks = S.cfg.platea?.keys; delete S.cfg.platea; guardar(); S.R.vcim = vcVisibles(); if (ks) ks.forEach((k) => { delete S.zd[k]; }); else S.zd = {}; S.R.zapatas.forEach((z) => { if (!ks || ks.includes(z.key)) delete z.okZP; }); elegirZapata(ZP.cur.c1, undefined, undefined, true); navHTML(); refrescarGeo(); aviso('Se volvió al diseño por zapatas.'); };
+  $('#plV').onchange = (e) => { const x = num(e.target.value); S.cfg.platea = { ...S.cfg.platea, v: x > 0 ? x : 0 }; guardar(); S.R.vcim = vcVisibles(); pintarPlatea(); navHTML(); refrescarGeo(); };
   navHTML();
 }
 
