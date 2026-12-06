@@ -4654,6 +4654,8 @@ function vcEfectiva(v) {
 function guardarZP() {
   if (!ZP.cur || !ZP.ctl?.structResults) return;
   const res = resumenZP(), k = ZP.cur.c1;
+  // al solo tocar una zapata sin diseño guardado, un predimensionado que no cumple no se aplica (no mueve la zapata en planta/3D)
+  if (ZP.explorando && !S.zd[k] && !res.ok) { const pb0 = $('#zPredim'); if (pb0) { pb0.parentElement.querySelectorAll('.solb').forEach((x) => x.remove()); pb0.insertAdjacentHTML('afterend', solBtn(k)); } return; }
   const prevZ = S.zd[k]; if (prevZ?.c2 && (prevZ.c2 !== ZP.cur.c2 || ZP.cur.tipo === 'aislada')) { const zz = S.R.zapatas.find((z) => z.key === prevZ.c2); if (zz && !S.zd[zz.key]) delete zz.okZP; }
   S.zd[k] = { tipo: ZP.cur.tipo, c2: ZP.cur.c2, data: clon(ZP.ctl.data), res };
   for (const z of S.R.zapatas) { if (z.key === k || (ZP.cur.tipo !== 'aislada' && z.key === ZP.cur.c2)) z.okZP = res.ok; }
@@ -4670,7 +4672,7 @@ function elegirZapata(k, tipo, c2, recargar) {
   if (c2 === undefined) c2 = prev && prev.tipo === tipo ? prev.c2 : sugerir(r, tipo);
   S.sel.zapatas = k; ZP.cur = { c1: k, tipo, c2 };
   if (!ZP.mod) { renderZapatas(); return; }
-  const o = ZP.ctl;
+  const o = ZP.ctl; ZP.explorando = !prev;
   if (prev && !recargar && prev.tipo === tipo && prev.c2 === c2) { o.data = clon(prev.data); recalcZP(); }
   else {
     const p = datosZP(k, tipo, c2);
@@ -4679,6 +4681,7 @@ function elegirZapata(k, tipo, c2, recargar) {
     if (p.predim) { try { o['predimension' + p.predim](); } catch (e) { console.error(e); } }
     recalcZP();
   }
+  ZP.explorando = false;
   renderZapatas();
 }
 
