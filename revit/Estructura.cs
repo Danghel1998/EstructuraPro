@@ -560,7 +560,6 @@ namespace EstructuraProRevit
                     foreach (var rb in new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Structure.Rebar)).Cast<Autodesk.Revit.DB.Structure.Rebar>())
                     {
                         try { rb.SetUnobscuredInView(v, true); } catch { }
-                        try { rb.SetSolidInView(v, true); } catch { }
                     }
                     t.Commit();
                 }
