@@ -3758,6 +3758,14 @@ function disZapExc(z, dirs, ov) {
   return { ...z, cx, cy, L, B, serv: envS, ult: envU, su, c, fL, fB, db: cfg.dbZap, PuMax, phiPn, okS, ok: okS && c.ok && PuMax <= phiPn, ov: !!(ov.L || ov.h || ov.cx), hay, dirs, straps,
     tipo: esq ? 'Esquinera' : isX ? 'Medianera (lindero en X)' : 'Medianera (lindero en Y)', ox: sgX * (L / 2 - cx / 2), oy: sgY * (B / 2 - cy / 2) };
 }
+// cuantía editada por el usuario (cantidad y diámetro de barras, separación de estribos) sobre el diseño automático
+function cuantiaVC(v, ov) {
+  if (!ov || !(ov.nT || ov.nB || ov.db || ov.s)) return v;
+  const gn = (t) => +((/^(\d+)/.exec(String(t || '')) || [])[1]) || 2, gd = (t) => (/Ø\s*([\d\/\-]+)/.exec(String(t || '')) || [])[1];
+  const db = BARS[ov.db] ? ov.db : gd(v.sup) || S.cfg.dbVC, B = BARS[db] || BARS['3/4'], nT = ov.nT || gn(v.sup), nB = ov.nB || gn(v.inf), sc = ov.s || v.s || 15;
+  const okC = (!v.AsT || nT * B.a >= v.AsT - 1e-6) && (!v.AsB || nB * B.a >= v.AsB - 1e-6);
+  return { ...v, sup: `${nT}Ø${db}"`, inf: `${nB}Ø${db}"`, nT, nB, dbVC: db, s: sc, est: `1@0.05, rto. @${m2s(sc)}`, kg: (nT + nB) * (v.S + 1) * B.kgm + 2 * (v.nl || 0) * v.S * BARS['1/2'].kgm, okC, cuant: true, ov: true };
+}
 function disVC(v, ov) {
   const cfg = S.cfg, db = BARS[cfg.dbVC] || BARS['3/4'], fc = cfg.fc, fy = cfg.fy, sep = Math.max(2.54, db.d);
   let h = ov.h || Math.max(0.60, Math.ceil(v.S / 7 / 0.05 - 1e-9) * 0.05), r;
@@ -3776,7 +3784,7 @@ function disVC(v, ov) {
     if ((okF && okV) || ov.h) break;
     h = +(h + 0.10).toFixed(2);
   }
-  return { ...v, ...r, ok: r.okF && r.okV, ov: !!(ov.b || ov.h) };
+  return cuantiaVC({ ...v, ...r, ok: r.okF && r.okV, ov: !!(ov.b || ov.h) }, ov);
 }
 function procCimentacion() {
   const T = tabla('reac'); if (!T) return { zap: [], vc: [] };
@@ -4090,7 +4098,7 @@ function aplicarEdicion(id, r, f) {
   }
   if (id === 'columnas') return { b: n('b'), h: n('h'), n: n('n') || undefined, db: n('n') ? num(f.db) : undefined, nr: n('nr') || undefined, nrb: n('nrb') || undefined };
   if (id === 'zapatas') return { L: n('L'), B: n('B'), h: n('h'), cx: n('cx'), cy: n('cy') };
-  if (id === 'vcim') return { b: n('b'), h: n('h') };
+  if (id === 'vcim') { const gi = (k) => (f[k] ? Math.round(num(f[k])) || undefined : undefined); return { b: n('b'), h: n('h'), nT: gi('nT'), nB: gi('nB'), db: f.db && BARS[f.db] ? f.db : undefined, s: n('s') || undefined }; }
   const cab = parseG(f.cab); return { L: n('L'), t: n('t'), cab: cab ? [cab.n, cab.id] : undefined };
 }
 const inp = (k, t, v) => `<label>${t}<input data-e="${k}" value="${esc(v)}"></label>`;
@@ -4176,9 +4184,39 @@ function detZap(el, r) {
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
   }; draw(); new ResizeObserver(draw).observe(box);
 }
+const gC = (t) => ((/^(\d+)/.exec(String(t || '')) || [])[1]) || '';
+const gD = (t) => (/Ø\s*([\d\/\-]+)/.exec(String(t || '')) || [])[1];
+function figVC2D(box, r) {
+  const draw = () => {
+    const W = box.clientWidth, H = box.clientHeight; if (W < 80) return;
+    const rec = S.cfg.rec / 100, db = BARS[gD(r.sup)] || BARS[S.cfg.dbVC] || BARS['3/4'], sep = Math.max(2.54, db.d), nmax = Math.max(1, Math.floor((r.b * 100 - 2 * S.cfg.rec - 2 * 0.95 + sep) / (db.d + sep)));
+    const nT = +gC(r.sup) || 2, nB = +gC(r.inf) || 2, de = 0.0095;
+    const wE = W * 0.62, kE = (wE - 30) / (r.S + 0.4), x0 = 15, y0 = 26, hh = Math.min(H - 70, r.h * kE * 1.6), ky = hh / r.h;
+    let s = `<text x="${x0}" y="14" style="font-size:11px;font-weight:600">Elevación ${esc(r.lab)} · L = ${fx(r.S)} m · ${fx(r.b)}×${fx(r.h)} m</text>`;
+    s += `<rect x="${x0}" y="${y0}" width="${r.S * kE}" height="${hh}" fill="var(--conc)" stroke="var(--ink)"/>`;
+    const yS = y0 + (rec + de + db.d / 200) * ky, yI = y0 + hh - (rec + de + db.d / 200) * ky;
+    s += `<polyline points="${x0 + 6},${yS + 0.12 * ky} ${x0 + 6},${yS} ${x0 + r.S * kE - 6},${yS} ${x0 + r.S * kE - 6},${yS + 0.12 * ky}" fill="none" stroke="var(--acc)" stroke-width="2.4"/><polyline points="${x0 + 6},${yI - 0.12 * ky} ${x0 + 6},${yI} ${x0 + r.S * kE - 6},${yI} ${x0 + r.S * kE - 6},${yI - 0.12 * ky}" fill="none" stroke="var(--steel)" stroke-width="2.4"/>`;
+    const sc = (r.s || 15) / 100, pos = [0.05]; while (pos[pos.length - 1] + sc < r.S - 0.05) pos.push(pos[pos.length - 1] + sc);
+    for (const p of pos) { const x = x0 + p * kE; s += `<line x1="${x}" y1="${y0 + 3}" x2="${x}" y2="${y0 + hh - 3}" stroke="var(--steel)" stroke-width=".9" opacity=".75"/>`; }
+    s += `<text x="${x0}" y="${y0 + hh + 14}" style="font-size:11px">Sup. ${esc(r.sup)} · Inf. ${esc(r.inf)} · Est. Ø3/8" ${esc(r.est)}</text>`;
+    // sección transversal
+    const xs = x0 + wE + 12, wS = W - xs - 12, kS = Math.min(wS / r.b, (H - 70) / r.h), bw = r.b * kS, bh = r.h * kS, sx0 = xs + (wS - bw) / 2, sy0 = y0;
+    s += `<text x="${xs}" y="14" style="font-size:11px;font-weight:600">Sección</text><rect x="${sx0}" y="${sy0}" width="${bw}" height="${bh}" fill="var(--conc)" stroke="var(--ink)"/>`;
+    const e0 = rec * kS; s += `<rect x="${sx0 + e0}" y="${sy0 + e0}" width="${bw - 2 * e0}" height="${bh - 2 * e0}" rx="3" fill="none" stroke="var(--steel)" stroke-width="1.6"/>`;
+    const rb = db.d / 200 * kS, fila = (n, y, cola) => { const m = Math.min(n, nmax), x1 = sx0 + (rec + de) * kS + rb, x2 = sx0 + bw - (rec + de) * kS - rb; for (let i = 0; i < m; i++) { const x = m === 1 ? (x1 + x2) / 2 : x1 + (x2 - x1) * i / (m - 1); s += `<circle cx="${x}" cy="${y}" r="${rb}" fill="${cola}"/>`; } return n - m; };
+    const dy = (db.d / 100 + 0.025) * kS, ySup = sy0 + (rec + de) * kS + rb, yInf = sy0 + bh - (rec + de) * kS - rb;
+    const r1 = fila(nT, ySup, 'var(--acc)'); if (r1 > 0) fila(r1, ySup + dy, 'var(--acc)');
+    const r2 = fila(nB, yInf, 'var(--steel)'); if (r2 > 0) fila(r2, yInf - dy, 'var(--steel)');
+    for (let i = 1; i <= (r.nl || 0); i++) { const y = ySup + (yInf - ySup) * i / ((r.nl || 0) + 1); for (const x of [sx0 + (rec + de) * kS + 2, sx0 + bw - (rec + de) * kS - 2]) s += `<circle cx="${x}" cy="${y}" r="${1.27 / 2 * kS / 100 * 1.0 + 2}" fill="var(--mute)"/>`; }
+    s += `<text x="${xs}" y="${sy0 + bh + 14}" style="font-size:11px">${nT}Ø${esc(gD(r.sup) || '')}" sup. · ${nB}Ø${esc(gD(r.inf) || '')}" inf.</text>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
+  };
+  draw(); new ResizeObserver(draw).observe(box);
+}
 function detVC(el, r) {
   el.innerHTML = `<h3>${esc(r.lab)} ${pill(r.ok)}</h3><div class="sub">Une ${esc(r.from)} (excéntrica) con ${esc(r.to)} · luz entre ejes ${fx(r.S)} m · excentricidad ${fx(r.e)} m${r.ov ? ' · editada' : ''}</div>
   <div class="fig" id="fVC" style="min-height:220px"></div>
+  <div class="fig" id="fVC2" style="min-height:${Math.round(110 + r.h * 160)}px;margin-top:8px"></div>
   <table><tbody>
   <tr><td>Sección</td><td class="n">${fx(r.b)} × ${fx(r.h)} m (d = ${fx(r.d, 1)} cm)${r.rig ? '' : ' <span class="warn">h &lt; luz/8: poco rígida</span>'}</td></tr>
   <tr><td>Mu superior = Pu·e + Mu col.</td><td class="n">${fx(r.Mt, 2)} t·m → As ${fx(r.AsT)} cm²</td></tr>
@@ -4190,7 +4228,9 @@ function detVC(el, r) {
   <tr><td><b>Estribos Ø3/8"</b></td><td class="n"><b>${r.est}</b></td></tr></tbody></table>
   ${r.okF ? '' : '<p class="bad">El acero no entra en dos capas o excede el máximo: aumenta h.</p>'}${r.okV ? '' : '<p class="bad">Cortante mayor que el máximo de la sección.</p>'}
   <p class="mute" style="font-size:13px">Modelo de viga rígida: R1 = P1 + (P1·e + M)/(L − e). La zapata interior se diseña con su carga completa, sin descontar el alivio (criterio conservador). Ancla el acero superior con gancho de 90° en el nudo con la columna del lindero.</p>
-  <h3 style="margin-top:12px">Editar</h3><div class="edit">${inp('b', 'b (m)', r.b)}${inp('h', 'h (m)', r.h)}</div>${btns(r.ov)}`;
+  <h3 style="margin-top:12px">Editar</h3><div class="edit">${inp('b', 'b (m)', r.b)}${inp('h', 'h (m)', r.h)}${inp('nT', 'Barras superiores (cant.)', gC(r.sup))}${inp('nB', 'Barras inferiores (cant.)', gC(r.inf))}${inp('db', 'Diámetro (ej. 5/8)', gD(r.sup) || S.cfg.dbVC)}${inp('s', 'Estribos @ (cm)', r.s || '')}</div>
+  <p class="mute" style="font-size:12.5px;margin:4px 0">Cambia la cantidad o el diámetro para bajar la cuantía; el programa avisa si el acero colocado queda por debajo del requerido.</p>${r.cuant && r.okC === false ? '<p class="bad">El acero colocado es menor que el requerido (As sup. ' + fx(r.AsT) + ' cm², inf. ' + fx(r.AsB) + ' cm²).</p>' : ''}${btns(r.ov)}`;
+  figVC2D($('#fVC2'), r);
   const box = $('#fVC'); const draw = () => {
     const W = box.clientWidth, H = box.clientHeight; if (W < 60) return;
     const k = (W - 40) / (r.S + 0.6), x0 = 20, y0 = 40, hh = Math.max(18, r.h * k * 0.6), X = (x) => x0 + x * k;
@@ -4457,7 +4497,7 @@ function resumenZP() {
 }
 function vcEfectiva(v) {
   const zd = S.zd[v.fromKey];
-  if (zd && zd.tipo === 'conectada' && zd.c2 === v.toKey && zd.res?.strap) { const s = zd.res.strap; return { ...v, b: s.b, h: s.h, sup: s.sup, inf: s.inf, est: s.est, Mt: s.Mt, Vu: s.Vu, nl: 0, ok: s.ok, zp: true }; }
+  if (zd && zd.tipo === 'conectada' && zd.c2 === v.toKey && zd.res?.strap) { const s = zd.res.strap; return cuantiaVC({ ...v, b: s.b, h: s.h, sup: s.sup, inf: s.inf, est: s.est, Mt: s.Mt, Vu: s.Vu, nl: 0, ok: s.ok, zp: true }, S.ov?.vcim?.[v.key]); }
   return v;
 }
 function guardarZP() {
