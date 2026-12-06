@@ -4309,8 +4309,11 @@ function seccionMuro(box, r) {
 
 // ---------- Losas ----------
 function renderLosa() {
-  const p = S.losa || (S.losa = { ...L0 }), r = calcLosa(p), sec = $('#v-losas');
-  sec.innerHTML = `<div class="mod"><div class="card"><h2>Losa en una dirección</h2><p class="mute">Coeficientes de E.060 9.5.2 (luces que no difieren más de 20 %, carga uniforme, CV ≤ 3 CM). Vigueta de 10 cm cada 40 cm en aligerado.</p>
+  const sec = $('#v-losas'); if (!(S.losa && S.losa.modo === 'rapida')) { renderLosaLo2(sec); return; } renderLosaRapida(sec);
+}
+function renderLosaRapida(sec) {
+  const p = S.losa || (S.losa = { ...L0 }), r = calcLosa(p);
+  sec.innerHTML = `<div class="mod"><div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0;flex:1">Losa en una dirección (rápido)</h2><button class="btn" id="bLoHoja">Diseño tipo Excel</button></div><p class="mute">Coeficientes de E.060 9.5.2 (luces que no difieren más de 20 %, carga uniforme, CV ≤ 3 CM). Vigueta de 10 cm cada 40 cm en aligerado.</p>
   <div class="form" id="fLosa">${[['tipo', 'Tipo', [['aligerada', 'Aligerada'], ['maciza', 'Maciza']]], ['luces', 'Luces libres (m)'], ['h', 'Espesor h (m)', [['0.17', '0.17'], ['0.20', '0.20'], ['0.25', '0.25'], ['0.30', '0.30']]], ['acab', 'Acabados (t/m²)'], ['tab', 'Tabiquería (t/m²)'], ['cv', 'Carga viva (t/m²)']].map(([k, t, o]) => `<label>${t}${o ? `<select data-l="${k}">${o.map(([v, tt]) => `<option value="${v}" ${String(p[k]) === v || +p[k] === +v ? 'selected' : ''}>${tt}</option>`).join('')}</select>` : `<input data-l="${k}" value="${esc(p[k])}">`}</label>`).join('')}</div>
   <p class="mute" style="font-size:13px">Restaurante: E.020 fija 0.40 t/m² de carga viva.</p></div>
   <div class="card">${r ? `<h3>wu = ${fx(r.wu, 3)} t/m ${r.al ? 'por vigueta' : 'por metro'}</h3><div class="fig" id="fL" style="min-height:230px"></div>
@@ -4318,6 +4321,7 @@ function renderLosa() {
   <p>Cortante: Vu ${fx(r.VuMax, 2)} t ${r.okV ? '≤' : '>'} φVc ${fx(r.phiVc, 2)} t ${r.okV ? pill(true) : pill(false, r.al ? 'Ensanchar viguetas' : 'Aumentar h')}<br>Peralte mínimo sin verificar deflexiones: ${fx(r.hmin)} m ${pill(r.okH)}<br>Acero de temperatura: ${fx(r.temp)} cm²/m → Ø${r.al ? '1/4' : '3/8'}" @ ${m2s(Math.floor(Math.min((r.al ? 0.32 : 0.71) * 100 / r.temp, r.al ? 25 : 40) / 2.5) * 2.5)}</p>
   ${r.varia ? '<p class="warn">Las luces difieren más de 20 %: los coeficientes no son válidos, analiza la losa como viga continua.</p>' : ''}${r.cv ? '<p class="warn">CV mayor que 3 CM: los coeficientes no aplican.</p>' : ''}` : '<p class="mute">Ingresa al menos una luz.</p>'}</div></div>`;
   $$('[data-l]', sec).forEach((i) => i.addEventListener('change', () => { S.losa[i.dataset.l] = i.value; guardar(); renderLosa(); }));
+  $('#bLoHoja', sec).addEventListener('click', () => { S.losa.modo = 'hoja'; guardar(); renderLosa(); });
   if (r) { const box = $('#fL'); const draw = () => { const W = box.clientWidth, H = box.clientHeight, Lt = r.Ls.reduce((a, b) => a + b, 0), k = (W - 40) / Lt, y = 90; let s = `<line x1="20" y1="${y}" x2="${W - 20}" y2="${y}" stroke="var(--ink)" stroke-width="3"/>`; let x = 20; const xs = [x]; r.Ls.forEach((L) => { x += L * k; xs.push(x); }); const Mm = Math.max(...r.A.map((a) => a.M), ...r.Tm.map((t) => t.M)); xs.forEach((xx, i) => { s += `<path d="M${xx},${y + 2} l-8,14 h16 z" fill="var(--mute)"/><text x="${xx}" y="${y - 50 - r.A[i].M / Mm * 20}" text-anchor="middle" style="font-size:11px">${fx(r.A[i].M, 2)}</text><text x="${xx}" y="${y + 32}" text-anchor="middle" style="font-size:10.5px;fill:var(--acc)">${r.A[i].arm}</text>`; }); r.Ls.forEach((L, i) => { const a = xs[i], b = xs[i + 1], m = r.Tm[i].M / Mm * 55; s += `<path d="M${a},${y} Q${(a + b) / 2},${y + 2 * m + 10} ${b},${y}" fill="none" stroke="var(--steel)" stroke-width="1.5"/><text x="${(a + b) / 2}" y="${y + m + 30}" text-anchor="middle" style="font-size:11px">${fx(r.Tm[i].M, 2)}</text><text x="${(a + b) / 2}" y="${y + m + 46}" text-anchor="middle" style="font-size:10.5px;fill:var(--acc)">${r.Tm[i].arm}</text><text x="${(a + b) / 2}" y="${y - 8}" text-anchor="middle" style="font-size:10.5px">${fx(L)} m</text>`; }); box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`; }; draw(); new ResizeObserver(draw).observe(box); }
 }
 
@@ -5040,6 +5044,131 @@ document.addEventListener('click', (e) => {
   const sec = b.closest('section.view'); const mod = sec ? sec.id.replace('v-', '') : '';
   if (['columnas', 'vigas', 'muros'].includes(mod)) abrirSoluciones(mod, b.dataset.sol);
 }, true);
+
+// ---------- LOSA UNIDIRECCIONAL CONTINUA (réplica de la hoja "Diseño de Losa": piso típico / azotea) ----------
+const PP_ALIG = { 17: 280, 20: 300, 25: 350, 30: 420 };
+const LO2_PRE = {
+  piso: { nom: 'Piso típico', luces: '1.5, 2.5, 2.9, 5.15, 5, 1.5, 2.75, 2.5', acab: 100, tabiq: 100, cv: 500 },
+  azotea: { nom: 'Azotea', luces: '5, 4.74, 4.21, 5.94, 4.15', acab: 100, tabiq: 0, cv: 100 },
+};
+const LO2_AB = { '1/4': 0.32, '3/8': 0.71, '1/2': 1.29, '5/8': 1.98, '3/4': 2.85, '1': 5.1 };
+function lo2Nuevo(k) { const q = LO2_PRE[k] || LO2_PRE.piso; return { pre: k, fc: S.cfg.fc, fy: S.cfg.fy, phi: 0.9, rec: 2, b: 40, bw: 10, h: 25, hf: 5, pp: '', acab: q.acab, tabiq: q.tabiq, cv: q.cv, luces: q.luces, tbar: '1/4', cn: {}, cc: k === 'piso' ? { 4: 11, 5: 11, 6: 11, 7: 11 } : {}, bar: {} }; }
+const lo2P = () => { const L = S.losa || (S.losa = { ...L0 }); return L.lo2 || (L.lo2 = lo2Nuevo('piso')); };
+const r5 = (x) => Math.round(x / 5) * 5;
+function lo2Auto(req) {
+  let best = null;
+  for (let a = 0; a <= 3; a++) for (let b = 0; b <= 3; b++) for (let c = 0; c <= 3; c++) {
+    const t = a + b + c; if (t < 1 || t > 4) continue;
+    const A = a * 0.71 + b * 1.29 + c * 1.98; if (A < req - 1e-9) continue;
+    const sc = A + 0.05 * t + 0.01 * c; if (!best || sc < best.sc) best = { sc, v: [a, b, c] };
+  }
+  return best ? best.v : [0, 0, 3];
+}
+const lo2Txt = (v) => { const o = []; if (v[0]) o.push(`${v[0]}Ø3/8"`); if (v[1]) o.push(`${v[1]}Ø1/2"`); if (v[2]) o.push(`${v[2]}Ø5/8"`); return o.join(' + ') || '—'; };
+function calcLo2(p) {
+  const Ls = String(p.luces).split(/[,;\s]+/).map(Number).filter((x) => x > 0), n = Ls.length;
+  if (!n) return null;
+  const fc = +p.fc, fy = +p.fy, phi = +p.phi, b = +p.b, bw = +p.bw, h = +p.h, hf = +p.hf, d = h - +p.rec - 1.27 / 2;
+  const ppT = +p.pp > 0 ? +p.pp : PP_ALIG[Math.round(h)] ?? NaN, bt = b / 100;
+  const cm = [['Peso propio', ppT], ['Acabados', +p.acab], ['Tabiquería', +p.tabiq]].map(([t, u]) => ({ t, u, s: u * bt }));
+  const CM = cm.reduce((a, x) => a + x.s, 0), CV = +p.cv * bt, W = (1.4 * CM + 1.7 * CV) / 1000;
+  const rho = 0.7 * Math.sqrt(fc) / fy, beta1 = fc <= 280 ? 0.85 : 0.85 - 0.05 * (fc - 280) / 70;
+  const dis = (M, bEff, Asmin) => {
+    let a = 0, As = 0; for (let k = 0; k < 30; k++) { As = M * 1e5 / (phi * fy * (d - a / 2)); a = As * fy / (0.85 * fc * bEff); }
+    return { As, a, Asmin, Areq: Math.max(As, Asmin) };
+  };
+  const rows = [];
+  for (let i = 0; i <= n; i++) {
+    const ext = i === 0 || i === n, Lm = ext ? 0 : (Ls[i - 1] + Ls[i]) / 2;
+    const den = ext ? 0 : (+p.cn[i] || (n === 2 ? 9 : (i === 1 || i === n - 1) ? 10 : 11)), M = ext ? 0 : W * Lm * Lm / den;
+    const r = { tipo: 'nudo', i, key: 's' + i, lab: String.fromCharCode(65 + i), den, Lm, M, ...dis(M, bw, rho * Math.min(b, 2 * bw) * d), bEff: bw };
+    r.izq = i > 0 ? r5(Ls[i - 1] * 100 / (i === n ? 4 : 3)) : 0; r.der = i < n ? r5(Ls[i] * 100 / (i === 0 ? 4 : 3)) : 0;
+    rows.push(r);
+    if (i < n) {
+      const dn = +p.cc[i] || (n === 1 ? 8 : (i === 0 || i === n - 1) ? 11 : 16), Mc = W * Ls[i] ** 2 / dn;
+      rows.push({ tipo: 'claro', i, key: 'c' + i, lab: `${String.fromCharCode(65 + i)}-${String.fromCharCode(66 + i)}`, den: dn, L: Ls[i], M: Mc, ...dis(Mc, b, rho * bw * d), bEff: b });
+    }
+  }
+  rows.forEach((r) => { const v = p.bar[r.key]; r.auto = !v; r.v = v ? v.map(Number) : lo2Auto(r.Areq); r.Ap = r.v[0] * 0.71 + r.v[1] * 1.29 + r.v[2] * 1.98; r.ok = r.Ap >= r.Areq - 1e-9; r.tee = r.tipo === 'claro' && r.a > hf; });
+  const Ast = 0.0018 * 100 * hf, Ab = LO2_AB[p.tbar] || 0.32, St = Ab * 100 / Ast, stP = Math.floor(Math.min(St, 5 * hf, 40) / 2.5) * 2.5;
+  const phiVc = 0.85 * 1.1 * 0.53 * Math.sqrt(fc) * bw * d / 1000;
+  const cara = []; // cortante en cada cara de apoyo (t)
+  for (let i = 0; i < n; i++) {
+    const L = Ls[i], interior = n > 1;
+    const izq = i === 0 ? W * L / 2 : W * (Ls[i - 1] + L) / 4, der = i === n - 1 ? W * L / 2 : W * (L + Ls[i + 1]) / 4;
+    cara.push({ i, izq: izq * (i === n - 1 && interior ? 1.15 : 1), der: der * (i === 0 && interior ? 1.15 : 1) });
+  }
+  const Vu = Math.max(...cara.map((c) => Math.max(c.izq, c.der)));
+  return { Ls, n, d, rho, beta1, ppT, cm, CM, CV, W, rows, Ast, Ab, St, stP, phiVc, cara, Vu, okV: Vu <= phiVc, okAll: rows.every((r) => r.ok) && Vu <= phiVc, bt };
+}
+
+function figLo2(box, r) {
+  const draw = () => {
+    const Wd = box.clientWidth || 700, Lt = r.Ls.reduce((a, b) => a + b, 0), k = (Wd - 50) / Lt, x0 = 25;
+    const xs = [x0]; r.Ls.forEach((L) => xs.push(xs.at(-1) + L * k));
+    const yE = 60, yM = 200, yV = 340, H = 430; let s = '';
+    const Mx = Math.max(...r.rows.map((q) => q.M), 1e-6), Vx = Math.max(...r.cara.flatMap((c) => [c.izq, c.der]), 1e-6);
+    s += `<text x="${x0}" y="14" style="font-size:11px;fill:var(--mute)">Elevación · aceros de diseño</text><line x1="${x0}" y1="${yE}" x2="${xs.at(-1)}" y2="${yE}" stroke="var(--ink)" stroke-width="3"/>`;
+    xs.forEach((x) => { s += `<path d="M${x},${yE + 3} l-6,10 h12 z" fill="var(--mute)"/>`; });
+    r.rows.filter((q) => q.tipo === 'nudo').forEach((q) => {
+      const x = xs[q.i], a = x - q.izq * k / 100, c = x + q.der * k / 100;
+      s += `<line x1="${a}" y1="${yE - 9}" x2="${c}" y2="${yE - 9}" stroke="var(--acc)" stroke-width="2.5"/><text x="${x}" y="${yE - 14}" text-anchor="middle" style="font-size:10px;fill:var(--acc)">${lo2Txt(q.v)}</text>`;
+    });
+    r.rows.filter((q) => q.tipo === 'claro').forEach((q) => {
+      const a = xs[q.i], c = xs[q.i + 1]; s += `<line x1="${a}" y1="${yE + 9}" x2="${c}" y2="${yE + 9}" stroke="var(--steel)" stroke-width="2.5"/><text x="${(a + c) / 2}" y="${yE + 26}" text-anchor="middle" style="font-size:10px">${lo2Txt(q.v)}</text><text x="${(a + c) / 2}" y="${yE + 40}" text-anchor="middle" style="font-size:10px;fill:var(--mute)">${fx(r.Ls[q.i])} m</text>`;
+    });
+    s += `<text x="${x0}" y="${yM - 62}" style="font-size:11px;fill:var(--mute)">Momentos Mu (t·m) — nudos arriba, claros abajo</text><line x1="${x0}" y1="${yM}" x2="${xs.at(-1)}" y2="${yM}" stroke="var(--mute)"/>`;
+    r.rows.forEach((q) => {
+      if (q.tipo === 'nudo') { const x = xs[q.i], hh = q.M / Mx * 45; s += `<rect x="${x - 7}" y="${yM - hh}" width="14" height="${hh}" fill="var(--acc)" opacity=".35"/><text x="${x}" y="${yM - hh - 3}" text-anchor="middle" style="font-size:10px">${fx(q.M, 2)}</text>`; }
+      else { const a = xs[q.i], c = xs[q.i + 1], hh = q.M / Mx * 45; s += `<path d="M${a},${yM} Q${(a + c) / 2},${yM + hh * 2} ${c},${yM}" fill="none" stroke="var(--steel)" stroke-width="1.6"/><text x="${(a + c) / 2}" y="${yM + hh + 14}" text-anchor="middle" style="font-size:10px">${fx(q.M, 2)}</text>`; }
+    });
+    s += `<text x="${x0}" y="${yV - 52}" style="font-size:11px;fill:var(--mute)">Cortantes Vu (t) a cada cara</text><line x1="${x0}" y1="${yV}" x2="${xs.at(-1)}" y2="${yV}" stroke="var(--mute)"/>`;
+    r.cara.forEach((c) => {
+      const a = xs[c.i], b = xs[c.i + 1], hi = c.izq / Vx * 40, hd = c.der / Vx * 40;
+      s += `<path d="M${a},${yV - hi} L${b},${yV + hd}" stroke="${Math.max(c.izq, c.der) <= r.phiVc ? 'var(--steel)' : 'var(--bad,#c0392b)'}" stroke-width="1.6" fill="none"/><text x="${a + 3}" y="${yV - hi - 3}" style="font-size:10px">${fx(c.izq, 2)}</text><text x="${b - 3}" y="${yV + hd + 12}" text-anchor="end" style="font-size:10px">${fx(c.der, 2)}</text>`;
+    });
+    box.innerHTML = `<svg viewBox="0 0 ${Wd} ${H}" style="width:100%;height:${H}px">${s}</svg>`;
+  };
+  draw(); if (box._ro) box._ro.disconnect(); box._ro = new ResizeObserver(draw); box._ro.observe(box);
+}
+
+function renderLosaLo2(sec) {
+  const p = lo2P(), r = calcLo2(p), inp = (k, t, u) => `<label>${t}${u ? ` (${u})` : ''}<input data-o="${k}" value="${esc(p[k])}"></label>`;
+  const tN = (q) => (q.tipo === 'nudo' ? `Nudo ${q.lab}` : `Claro ${q.lab}`);
+  sec.innerHTML = `<div class="mod" style="grid-template-columns:minmax(0,1fr)"><div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;flex:1">Diseño de losas unidireccionales</h2>
+    <button class="btn" data-modo="rapida">Cálculo rápido</button>${Object.entries(LO2_PRE).map(([k, q]) => `<button class="btn ${p.pre === k ? 'pri' : ''}" data-pre="${k}">${q.nom}</button>`).join('')}</div>
+    <p class="mute">Réplica de la hoja de Excel: losa aligerada continua con luces distintas, momentos por nudo y claro, aceros de diseño, temperatura y cortante. Unidades: kg/m², cm, t·m.</p>
+    <h3>Datos</h3><div class="form">${inp('fc', "f'c", 'kg/cm²')}${inp('fy', 'fy', 'kg/cm²')}${inp('phi', 'φ')}${inp('rec', 'Recubrimiento', 'cm')}${inp('b', 'b (ala)', 'cm')}${inp('bw', 'bw (vigueta)', 'cm')}${inp('h', 'h', 'cm')}${inp('hf', 'hf', 'cm')}</div>
+    <h3>Luces entre ejes (m)</h3><div class="form"><label style="grid-column:1/-1">Luces separadas por coma<input data-o="luces" value="${esc(p.luces)}"></label></div></div>
+  <div class="card"><h3>Metrado de cargas</h3><div class="form">${inp('pp', 'Peso propio (vacío = según h)', 'kg/m²')}${inp('acab', 'Acabados', 'kg/m²')}${inp('tabiq', 'Tabiquería', 'kg/m²')}${inp('cv', 'Sobrecarga', 'kg/m²')}</div>
+  ${r ? `<table><thead><tr><th>Carga muerta</th><th class="n">kg/m²</th><th class="n">Ancho (m)</th><th class="n">kg/m</th></tr></thead><tbody>${r.cm.map((x) => `<tr><td>${x.t}</td><td class="n">${fx(x.u, 0)}</td><td class="n">${fx(r.bt)}</td><td class="n">${fx(x.s, 0)}</td></tr>`).join('')}<tr><td><b>CM</b></td><td></td><td></td><td class="n"><b>${fx(r.CM, 0)}</b></td></tr><tr><td><b>CV</b> (sobrecarga)</td><td class="n">${fx(+p.cv, 0)}</td><td class="n">${fx(r.bt)}</td><td class="n"><b>${fx(r.CV, 0)}</b></td></tr></tbody></table>
+  <p><b>W = 1.4CM + 1.7CV = ${fx(r.W, 3)} t/m</b> por vigueta · d = ${fx(r.d, 2)} cm · ρmin = ${fx(r.rho, 4)}${Number.isFinite(r.ppT) ? '' : ' <span class="warn">Peso propio: h no está en la tabla (17, 20, 25, 30); escríbelo arriba.</span>'}</p>` : ''}</div>
+  ${r ? `<div class="card"><h3>Diagramas</h3><div id="fLo2"></div></div>
+  <div class="card"><h3>Diseño por flexión</h3><div class="scroll"><table><thead><tr><th>Sección</th><th class="n">Coef.</th><th class="n">Mu (t·m)</th><th class="n">As mín</th><th class="n">As calc</th><th class="n">As req.</th><th class="n">N° Ø3/8</th><th class="n">N° Ø1/2</th><th class="n">N° Ø5/8</th><th class="n">As prop.</th><th>Verif.</th><th>Bastón izq / der (cm)</th></tr></thead><tbody>
+  ${r.rows.map((q) => `<tr><td>${tN(q)}</td><td class="n">${q.den ? `1/<input class="mini" data-${q.tipo === 'nudo' ? 'cn' : 'cc'}="${q.i}" value="${q.den}" style="width:34px">` : '—'}</td><td class="n">${fx(q.M, 3)}</td><td class="n">${fx(q.Asmin)}</td><td class="n">${fx(q.As)}</td><td class="n"><b>${fx(q.Areq)}</b></td>${[0, 1, 2].map((j) => `<td class="n"><input class="mini" data-bar="${q.key}" data-bi="${j}" value="${q.v[j] || ''}" placeholder="0" style="width:34px;${q.auto ? 'opacity:.6' : ''}"></td>`).join('')}<td class="n">${fx(q.Ap)}</td><td>${pill(q.ok, q.ok ? 'OK' : 'CORREGIR')}${q.tee ? ' <span class="warn" title="a > hf: sección T">a&gt;hf</span>' : ''}</td><td>${q.tipo === 'nudo' ? `${q.izq || '—'} / ${q.der || '—'}` : ''}</td></tr>`).join('')}</tbody></table></div>
+  <p class="mute" style="font-size:13px">Los números grises son la propuesta automática (menor área que cumple); escribe tus cantidades para fijarlas. <button class="btn" data-auto="1">Volver a propuesta automática</button></p></div>
+  <div class="card"><h3>Acero de temperatura y cortante</h3><table><tbody><tr><td>As,t = 0.0018 · 100 · hf</td><td class="n">${fx(r.Ast)} cm²/m</td></tr>
+  <tr><td>Barra a usar <select data-o="tbar">${Object.keys(LO2_AB).slice(0, 3).map((k) => `<option ${p.tbar === k ? 'selected' : ''}>${k}</option>`).join('')}</select></td><td class="n">Ø${p.tbar}" @ <b>${m2s(r.stP)}</b> m (St ≤ 5hf y ≤ 40 cm; calculado ${fx(r.St, 1)} cm)</td></tr>
+  <tr><td>φVc = φ·1.1·0.53√f'c·bw·d</td><td class="n">${fx(r.phiVc, 3)} t</td></tr><tr><td>Vu máximo en caras de apoyo</td><td class="n">${fx(r.Vu, 3)} t ${pill(r.okV, r.okV ? 'OK' : 'CORREGIR')}</td></tr></tbody></table>
+  ${r.okV ? '' : '<p class="warn">Vu &gt; φVc: ensancha las viguetas (bw), aumenta h o usa ensanche corrido en los apoyos.</p>'}
+  <p style="margin-top:10px">${pill(r.okAll, r.okAll ? 'Losa cumple' : 'Hay secciones por corregir')} <button class="btn" data-xls="1">Exportar a Excel</button></p></div>` : '<div class="card"><p class="mute">Ingresa al menos una luz.</p></div>'}</div>`;
+  const re = () => { guardar(); renderLosaLo2(sec); };
+  $$('[data-o]', sec).forEach((i) => i.addEventListener('change', () => { p[i.dataset.o] = i.value; re(); }));
+  $$('[data-cn]', sec).forEach((i) => i.addEventListener('change', () => { p.cn[i.dataset.cn] = +i.value || 0; re(); }));
+  $$('[data-cc]', sec).forEach((i) => i.addEventListener('change', () => { p.cc[i.dataset.cc] = +i.value || 0; re(); }));
+  $$('[data-bar]', sec).forEach((i) => i.addEventListener('change', () => { const k = i.dataset.bar, q = r.rows.find((x) => x.key === k), v = q.v.slice(); v[+i.dataset.bi] = Math.max(0, Math.round(+i.value || 0)); p.bar[k] = v; re(); }));
+  $$('[data-pre]', sec).forEach((i) => i.addEventListener('click', () => { S.losa.lo2 = lo2Nuevo(i.dataset.pre); re(); }));
+  const ma = $('[data-modo]', sec); if (ma) ma.addEventListener('click', () => { S.losa.modo = 'rapida'; guardar(); renderLosa(); });
+  const au = $('[data-auto]', sec); if (au) au.addEventListener('click', () => { p.bar = {}; re(); });
+  const xl = $('[data-xls]', sec); if (xl) xl.addEventListener('click', () => {
+    if (typeof XLSX === 'undefined') { aviso('No se cargó la librería de Excel (sin internet).'); return; }
+    const A = [['DISEÑO DE LOSAS UNIDIRECCIONALES'], [`f'c=${p.fc}`, `fy=${p.fy}`, `b=${p.b}`, `bw=${p.bw}`, `h=${p.h}`, `hf=${p.hf}`, `W=${fx(r.W, 3)} t/m`], [], ['Sección', 'Coef', 'Mu (t·m)', 'As mín', 'As calc', 'As req', 'N° 3/8', 'N° 1/2', 'N° 5/8', 'As prop', 'Verif', 'Bastón izq (cm)', 'Bastón der (cm)']];
+    r.rows.forEach((q) => A.push([tN(q), q.den ? `1/${q.den}` : '', +q.M.toFixed(3), +q.Asmin.toFixed(2), +q.As.toFixed(2), +q.Areq.toFixed(2), q.v[0], q.v[1], q.v[2], +q.Ap.toFixed(2), q.ok ? 'OK' : 'CORREGIR', q.izq || '', q.der || '']));
+    A.push([], ['Temperatura', `Ø${p.tbar}" @ ${m2s(r.stP)} m`], ['Vu máx (t)', +r.Vu.toFixed(3), 'φVc (t)', +r.phiVc.toFixed(3), r.okV ? 'OK' : 'CORREGIR']);
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(A), 'Losa'); XLSX.writeFile(wb, 'Diseno de losa.xlsx');
+  });
+  if (r) figLo2($('#fLo2', sec), r);
+}
 
 // ===================== Panel lateral: modelo ETABS en 3D =====================
 const MD = { abierto: false, listo: false, piso: '', ver: { col: true, vig: true, mur: true, los: true, zap: true, vcm: true, ace: false, eje: true, ate: true }, modo: 'estado', sel: null, objs: [], aceMod: 'todo' };
