@@ -143,7 +143,7 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600}
 .list{margin-top:16px}
 .seg{display:flex;gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:10px;margin:6px 0 10px}.seg button{flex:1;min-height:40px;border:0;border-radius:7px;background:transparent;font-weight:600;cursor:pointer;color:var(--mute)}.seg button.on{background:var(--ink);color:var(--bg)}
 .seg.sm button{min-height:36px;font-size:13.5px}
-.zapp{margin-top:16px;display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:18px;align-items:start}@media(max-width:1000px){.zapp{grid-template-columns:minmax(0,1fr)}}
+.zapp[hidden]{display:none}.zapp{margin-top:16px;display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:18px;align-items:start}@media(max-width:1000px){.zapp{grid-template-columns:minmax(0,1fr)}}
 .zform{max-height:1100px;overflow:auto;padding-right:6px}.zform fieldset{border:1px solid var(--line);border-radius:10px;margin:10px 0 0;padding:8px 12px 12px}.zform legend{font-weight:600;font-size:13px;padding:0 4px}.zform .form{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
 .kpz{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.kz{position:relative;border:1px solid color-mix(in srgb,var(--ok) 40%,var(--line));background:color-mix(in srgb,var(--ok) 7%,var(--card));border-radius:10px;padding:10px 12px 14px;overflow:hidden}.kz.no{border-color:color-mix(in srgb,var(--warn) 55%,var(--line));background:color-mix(in srgb,var(--warn) 9%,var(--card))}
 .kz div{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mute)}.kz div b{font-size:11px;color:var(--ok)}.kz.no div b{color:var(--warn)}.kz strong{display:block;font-size:20px;margin-top:2px}.kz small{color:var(--mute);font-size:12px}.kz i{position:absolute;left:0;bottom:0;height:4px;background:var(--ok)}.kz.no i{background:var(--warn)}
@@ -155,6 +155,8 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600}
 /* VigasPro (hoja tipo Excel) */
 .vpw{margin-top:16px;padding:12px}.vtabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}.vtabs .sp{flex:1}.vtabs .seg{margin:0;min-width:300px}
 #estado{padding:7px 12px;font-weight:700;border-radius:8px;margin-bottom:6px}#estado.ok{background:#dcfce7;color:#166534}#estado.mal{background:#fee2e2;color:#b91c1c}
+/* hojas de cálculo en modo oscuro: se invierte la luminosidad y se conserva el tono (letras oscuras → claras) */
+#hoja,#memoria,.zdoc,.zpanel .zrep,#iframe-memoria-modal{filter:invert(.92) hue-rotate(180deg)}@media print{#hoja,#memoria,.zdoc,.zpanel .zrep,#iframe-memoria-modal{filter:none}}
 #hoja,#memoria{color:#111;font:13px Arial,Helvetica,sans-serif;color-scheme:light}
 #hoja section,#memoria{background:#fff;border:1px solid #94a3b8;margin-top:10px;padding:10px}
 #hoja h2,#memoria h2{background:#c00000;color:#fff;font-size:13px;text-align:center;margin:0 0 8px;padding:5px}
@@ -168,7 +170,7 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600}
 #hoja .resultado{margin:10px 0;background:#c00000;color:#fff;font-weight:700;text-align:center;padding:7px}
 #memoria svg{max-width:100%;height:auto}
 #hoja .visor{position:relative;overflow:hidden;border:1px solid #cbd5e1;border-radius:8px;background:#fff;margin:6px 0}#hoja .visor svg{display:block;width:100%;height:auto;max-height:440px;touch-action:none;user-select:none}#hoja .cortes .visor{flex:1 1 220px;max-width:340px}#hoja .cortes .visor svg{max-height:300px}
-#hoja .vbar{position:absolute;top:6px;right:6px;display:flex;gap:4px;opacity:.85}#hoja .vbar button{min-width:30px;height:28px;padding:0 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#334155;font:600 12px Arial;cursor:pointer}#hoja .visor:hover .vbar{opacity:1}
+#hoja .vbar{position:absolute;top:6px;right:6px;display:flex;flex-direction:column;gap:3px;opacity:.85;width:58px}#hoja .vbar button{width:100%;min-width:0;height:26px;padding:0 4px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#334155;font:600 12px Arial;cursor:pointer}#hoja .visor:hover .vbar{opacity:1}
 #hoja section{overflow:hidden}
 .vmodal{position:fixed;inset:0;z-index:50;background:rgba(15,23,42,.72);display:flex;flex-direction:column;padding:16px;gap:8px}.vmhead{display:flex;justify-content:space-between;align-items:center;color:#fff;font-size:13px}.vmbody{flex:1;min-height:0;background:#fff;border-radius:10px;overflow:hidden}.vmbody svg{width:100%;height:100%;display:block;touch-action:none}#hoja .cortes{display:flex;flex-wrap:wrap;justify-content:space-around}
 #hoja b.ok,#memoria .ok{color:#166534}#hoja b.mal,#memoria .mal{color:#b91c1c;background:#fee2e2}
@@ -5459,6 +5461,7 @@ function calcPlatea(op = {}) {
   const okP = P.every((q) => q.ok), okS = serv.every((s) => s.ok), ok = okP && okS && C1.ok && h < 2.0 - 1e-9;
   return { col, v, vol, ...G, h, d, serv, ult, quMax, punz: P, cort: C1, aX, aY, Asmin, kg, m3: G.A * h, okP, okS, ok, lind: lados };
 }
+let PLT = 'pl';
 function pintarPlatea() {
   const top = $('#zTop'); if (!top) return;
   let el = $('#zPlatea');
@@ -5481,9 +5484,10 @@ function pintarPlatea() {
   const svg = `<svg viewBox="0 0 ${W} ${H}"><rect x="${X(pl.X0)}" y="${Y(pl.Y1)}" width="${pl.Lx * k}" height="${pl.Ly * k}" fill="color-mix(in srgb,var(--steel) 12%,transparent)" stroke="var(--steel)" stroke-width="2"/>${bx}${by}${pl.col.map((c) => `<rect x="${X(c.x) - c.cx * k / 2}" y="${Y(c.y) - c.cy * k / 2}" width="${c.cx * k}" height="${c.cy * k}" fill="var(--ink)" opacity=".85"/>`).join('')}${ejes}${dimX}${dimY}${pl.lind.length ? '<text x="30" y="14" style="font-size:11px;fill:var(--bad)">Los bordes con lindero quedan a su distancia</text>' : ''}<text x="30" y="${H - 26}" style="font-size:10px;fill:#e63946">━ Ø${pl.aX.id}" @ ${m2s(pl.aX.s)} (X)</text><text x="170" y="${H - 26}" style="font-size:10px;fill:#3a86ff">━ Ø${pl.aY.id}" @ ${m2s(pl.aY.s)} (Y)</text></svg>`;
   const SW = 520, SH = 170, sk = Math.min((SW - 60) / pl.Lx, 90 / pl.h / 1), sx = (SW - 40) / pl.Lx, hh = Math.min(pl.h * 90, 70), sX = (x) => 20 + (x - pl.X0) * sx, yT = 40, yB = yT + hh;
   const sec = `<svg viewBox="0 0 ${SW} ${SH}"><text x="20" y="16" style="font-size:12px;font-weight:600">Sección A‑A (corte en X)</text><rect x="${sX(pl.X0)}" y="${yT}" width="${pl.Lx * sx}" height="${hh}" fill="color-mix(in srgb,var(--steel) 14%,transparent)" stroke="var(--steel)" stroke-width="2"/><line x1="${sX(pl.X0) + 6}" x2="${sX(pl.X1) - 6}" y1="${yB - 7}" y2="${yB - 7}" stroke="#e63946" stroke-width="2.5"/><line x1="${sX(pl.X0) + 6}" x2="${sX(pl.X1) - 6}" y1="${yT + 7}" y2="${yT + 7}" stroke="#e63946" stroke-width="2.5"/>${pl.col.map((c) => `<rect x="${sX(c.x) - c.cx * sx / 2}" y="${yT - 22}" width="${c.cx * sx}" height="22" fill="var(--ink)" opacity=".8"/>`).join('')}<text x="${sX(pl.X0)}" y="${yB + 18}" style="font-size:11px">h = ${f(pl.h)} m · recubrimiento 7.5 cm · malla Ø${pl.aX.id}" @ ${m2s(pl.aX.s)} en ambas caras (X) y Ø${pl.aY.id}" @ ${m2s(pl.aY.s)} (Y)</text><text x="${sX(pl.X0)}" y="${yB + 34}" style="font-size:11px">Voladizo máx. ${f(pl.vol)} m · ${f(pl.Lx)} m de largo</text></svg>`;
+  const rc0 = 0.075, lX = pl.Lx - 2 * rc0, lY = pl.Ly - 2 * rc0, kgm = (db) => 0.785 * (db / 10) ** 2 * 1.0, arm = `<table><thead><tr><th>Capa</th><th>Barras</th><th>Longitud</th><th>Cantidad</th></tr></thead><tbody>${[['Inferior en X', pl.aX, nX, lX], ['Inferior en Y', pl.aY, nY, lY], ['Superior en X', pl.aX, nX, lX], ['Superior en Y', pl.aY, nY, lY]].map(([t, a, n, L]) => `<tr><td>${t}</td><td>Ø${a.id}" @ ${m2s(a.s)} m</td><td class="n">${f(L)} m + ganchos 15 cm</td><td class="n">${n}</td></tr>`).join('')}</tbody></table><p class="mute" style="font-size:12.5px">Recubrimiento 7.5 cm · acero aprox. ${f(pl.kg, 0)} kg · ganchos a 90° en los bordes.</p>`;
   el.innerHTML = `<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3 style="margin:0;flex:1">Platea de cimentación ${pill(pl.ok)}</h3><label class="mute" style="font-size:13px">Voladizo (m) <input id="plV" value="${esc(S.cfg.platea.v || '')}" placeholder="auto ${f(pl.v)}" style="width:80px"></label><button class="btn" id="plQuitar">Volver a zapatas</button></div>
   <p class="mute" style="font-size:13px">Una sola losa bajo las ${pl.col.length} columnas, por el método rígido. Es un prediseño: para el diseño final modela la platea con resortes (SAFE o ETABS).</p>
-  <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"><div class="fig" style="max-width:640px">${svg}</div><div class="fig" style="max-width:640px">${sec}</div><div class="scroll">
+  <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"><div><div class="seg sm" id="plTabs" style="margin-bottom:8px">${[['pl', 'Planta'], ['se', 'Sección'], ['ar', 'Armadura'], ['3d', 'Detalle 3D']].map(([k, t]) => `<button data-pt="${k}" class="${PLT === k ? 'on' : ''}">${t}</button>`).join('')}</div><div data-pp="pl" class="fig" style="max-width:640px" ${PLT === 'pl' ? '' : 'hidden'}>${svg}</div><div data-pp="se" class="fig" style="max-width:640px" ${PLT === 'se' ? '' : 'hidden'}>${sec}</div><div data-pp="ar" class="scroll" ${PLT === 'ar' ? '' : 'hidden'}>${arm}</div><div data-pp="3d" ${PLT === '3d' ? '' : 'hidden'}><div id="pl3d" style="height:440px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#11151c"></div></div></div><div class="scroll">
   <table><tbody><tr><td>Dimensiones en planta</td><td class="n"><b>${f(pl.Lx)} × ${f(pl.Ly)} m</b> (A = ${f(pl.A, 1)} m²)</td></tr><tr><td>Voladizo máx.</td><td class="n">${f(pl.vol)} m</td></tr><tr><td>Peralte (punzonamiento y corte)</td><td class="n"><b>h = ${f(pl.h)} m</b> · d = ${f(pl.d, 1)} cm</td></tr>
   <tr><td>Acero en X, ambas caras</td><td class="n"><b>Ø${pl.aX.id}" @ ${m2s(pl.aX.s)}</b> (As ${f(pl.aX.As)} cm²/m)</td></tr><tr><td>Acero en Y, ambas caras</td><td class="n"><b>Ø${pl.aY.id}" @ ${m2s(pl.aY.s)}</b> (As ${f(pl.aY.As)} cm²/m)</td></tr>
   <tr><td>Presión crítica</td><td class="n">${f(g.qmax / 10, 3)} kg/cm² ≤ ${f(g.lim / 10, 3)} (${esc(g.lab)}) ${pill(pl.okS)}</td></tr><tr><td>Punzonamiento (peor columna)</td><td class="n">${f(Math.max(...pl.punz.map((q) => q.r)) * 100, 0)} % ${pill(pl.okP)}</td></tr><tr><td>Corte en voladizo</td><td class="n">${f(pl.cort.Vu)} ≤ ${f(pl.cort.cap)} t/m ${pill(pl.cort.ok)}</td></tr>
@@ -5491,7 +5495,32 @@ function pintarPlatea() {
   <p class="mute" style="font-size:12.5px;margin:8px 0 0">Flexión: voladizo qu·v²/2 y tramos interiores qu·L²/10 por metro de franja; los momentos locales de ETABS se suman en valor absoluto (del lado seguro). Si pones un voladizo, se usa tal cual; si lo dejas en blanco, la app lo aumenta hasta que la presión cumpla.</p></div>`;
   $('#plQuitar').onclick = () => { const ks = S.cfg.platea?.keys; delete S.cfg.platea; guardar(); S.R.vcim = vcVisibles(); if (ks) ks.forEach((k) => { delete S.zd[k]; }); else S.zd = {}; S.R.zapatas.forEach((z) => { if (!ks || ks.includes(z.key)) delete z.okZP; }); elegirZapata(ZP.cur.c1, undefined, undefined, true); navHTML(); refrescarGeo(); aviso('Se volvió al diseño por zapatas.'); };
   $('#plV').onchange = (e) => { const x = num(e.target.value); S.cfg.platea = { ...S.cfg.platea, v: x > 0 ? x : 0 }; guardar(); S.R.vcim = vcVisibles(); pintarPlatea(); navHTML(); refrescarGeo(); };
+  $$('#plTabs button', el).forEach((b) => b.addEventListener('click', () => { PLT = b.dataset.pt; $$('#plTabs button', el).forEach((x) => x.classList.toggle('on', x === b)); $$('[data-pp]', el).forEach((d) => { d.hidden = d.dataset.pp !== PLT; }); if (PLT === '3d') plateaDetalle3D($('#pl3d', el), pl); }));
+  if (PLT === '3d') plateaDetalle3D($('#pl3d', el), pl);
   navHTML();
+}
+
+// Detalle 3D de la platea: losa, columnas y malla de acero en las dos caras
+function plateaDetalle3D(box, pl) {
+  if (!box) return;
+  supAsegurarThree().then(() => {
+    const W = box.clientWidth || 640, H = box.clientHeight || 440;
+    if (box._pl) { cancelAnimationFrame(box._pl.raf); box.innerHTML = ''; }
+    const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45, W / H, 0.1, 300), ren = new THREE.WebGLRenderer({ antialias: true });
+    ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.setSize(W, H); box.appendChild(ren.domElement);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.9)); const dl = new THREE.DirectionalLight(0xffffff, 0.5); dl.position.set(5, 10, 6); scene.add(dl);
+    const cx = pl.X0 + pl.Lx / 2, cy = pl.Y0 + pl.Ly / 2, h = pl.h, rc = 0.075, P = (x, y, z) => [x - cx, z, -(y - cy)];
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(pl.Lx, h, pl.Ly), new THREE.MeshLambertMaterial({ color: 0x8aa0b8, transparent: true, opacity: 0.28 })); slab.position.set(0, -h / 2, 0); scene.add(slab);
+    scene.add(new THREE.LineSegments(new THREE.EdgesGeometry(slab.geometry), new THREE.LineBasicMaterial({ color: 0xcbd5e1 }))).position.set(0, -h / 2, 0);
+    for (const c of pl.col) { const m = new THREE.Mesh(new THREE.BoxGeometry(c.cx, 1.0, c.cy), new THREE.MeshLambertMaterial({ color: 0xe5e7eb })); m.position.set(c.x - cx, 0.5, -(c.y - cy)); scene.add(m); }
+    const dX = (BARS[pl.aX.id]?.d || 1.59) * 10, dY = (BARS[pl.aY.id]?.d || 1.59) * 10, nX = Math.max(2, Math.floor((pl.Ly - 2 * rc) / (Math.max(pl.aX.s, 5) / 100)) + 1), nY = Math.max(2, Math.floor((pl.Lx - 2 * rc) / (Math.max(pl.aY.s, 5) / 100)) + 1), hk = Math.min(0.15, h / 3);
+    const px = [], py = [], seg = (a, A, B) => a.push(...P(...A), ...P(...B));
+    for (const [z, sg] of [[-h + rc + dX / 2000, 1], [-rc - dX / 2000, -1]]) for (let i = 0; i < nX; i++) { const y = pl.Y0 + rc + (pl.Ly - 2 * rc) * i / (nX - 1); seg(px, [pl.X0 + rc, y, z + sg * hk], [pl.X0 + rc, y, z]); seg(px, [pl.X0 + rc, y, z], [pl.X1 - rc, y, z]); seg(px, [pl.X1 - rc, y, z], [pl.X1 - rc, y, z + sg * hk]); }
+    for (const [z, sg] of [[-h + rc + dX / 1000 + dY / 2000, 1], [-rc - dX / 1000 - dY / 2000, -1]]) for (let i = 0; i < nY; i++) { const x = pl.X0 + rc + (pl.Lx - 2 * rc) * i / (nY - 1); seg(py, [x, pl.Y0 + rc, z + sg * hk], [x, pl.Y0 + rc, z]); seg(py, [x, pl.Y0 + rc, z], [x, pl.Y1 - rc, z]); seg(py, [x, pl.Y1 - rc, z], [x, pl.Y1 - rc, z + sg * hk]); }
+    for (const [arr, col] of [[px, 0xe63946], [py, 0x3a86ff]]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: col }))); }
+    const R = Math.max(pl.Lx, pl.Ly); cam.position.set(R * 0.9, R * 0.8, R * 1.1); const ctl = new THREE.OrbitControls(cam, ren.domElement); ctl.target.set(0, -h / 2, 0);
+    const V = box._pl = { raf: 0 }; const loop = () => { if (!document.body.contains(box)) return; if (box.offsetParent) { ctl.update(); ren.render(scene, cam); } V.raf = requestAnimationFrame(loop); }; loop();
+  }).catch(() => { box.textContent = 'No se pudo cargar el visor 3D (sin conexión a las librerías).'; });
 }
 
 // ---------- SUPERFICIE DE INTERACCIÓN 3D (P – M2 – M3) con el armado real de la columna ----------
@@ -5557,11 +5586,7 @@ function supRatio(S3, P, M2, M3) {
   }
   return Math.max(r, axial);
 }
-function supAsegurarThree() {
-  if (window.THREE && THREE.OrbitControls) return Promise.resolve();
-  const sc = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
-  return sc('vendor/three-r128.min.js').then(() => sc('vendor/OrbitControls-r128.js'));
-}
+function supAsegurarThree() { return cargarThree(); }
 function pintarSup() {
   const box = $('#sup-container'), res = CPRO.res; if (!box || !res) return;
   let S3; try { S3 = supCalcular(res); } catch (e) { box.textContent = 'No se pudo calcular la superficie: ' + e.message; return; }
@@ -5616,10 +5641,13 @@ function pintarSup() {
 // ===================== Panel lateral: modelo ETABS en 3D =====================
 const MD = { abierto: false, listo: false, piso: '', ver: { col: true, vig: true, mur: true, los: true, zap: true, vcm: true, ace: false, eje: true, ate: true }, modo: 'estado', sel: null, objs: [], aceMod: 'todo' };
 
+let THREE_P = null;   // una sola carga compartida (evita que dos visores recarguen three y pierdan OrbitControls)
 function cargarThree() {
   if (window.THREE && THREE.OrbitControls) return Promise.resolve();
+  if (THREE_P) return THREE_P;
   const sc = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
-  return sc('vendor/three-r128.min.js').then(() => sc('vendor/OrbitControls-r128.js'));
+  THREE_P = sc('vendor/three-r128.min.js').then(() => sc('vendor/OrbitControls-r128.js')).catch((e) => { THREE_P = null; throw e; });
+  return THREE_P;
 }
 
 // ---- geometría extra: muros y losas (tablas de áreas) ----
