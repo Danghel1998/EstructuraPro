@@ -341,7 +341,14 @@ namespace EstructuraProRevit
             {
                 var g = e.GetProperty(cara); int k = (int)N(g, "n"); double mm = N(g, "dbmm", 15.9);
                 if (k <= 0) continue;
-                foreach (var t in Lat(k, mm)) Recta(0.05, Lc - 0.05, t, zz + sg * 0 + (cara == "sup" ? -mm / 2000.0 : mm / 2000.0) * 0, mm, sg, sg, "corrida" + cara);
+                int pc = (int)N(e, "porCapa", 0); if (pc <= 0) pc = k;
+                int resto = k, capa = 0;
+                while (resto > 0 && capa < 4)
+                {
+                    int m = Math.Min(pc, resto);
+                    foreach (var t in Lat(m, mm)) Recta(0.05, Lc - 0.05, t, zz + sg * capa * (mm / 1000.0 + 0.025), mm, sg, sg, "corrida" + cara);   // capas sucesivas hacia el interior de la sección
+                    resto -= m; capa++;
+                }
             }
             // bastones (segunda fila, hacia el interior de la sección)
             if (e.TryGetProperty("bastones", out var bas))

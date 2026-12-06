@@ -3773,27 +3773,30 @@ function disZapExc(z, dirs, ov) {
 }
 // cuantía editada por el usuario (cantidad y diámetro de barras, separación de estribos) sobre el diseño automático
 function cuantiaVC(v, ov) {
-  if (!ov || !(ov.nT || ov.nB || ov.db || ov.s)) return v;
+  if (!ov || !(ov.nT || ov.nB || ov.db || ov.s || ov.pc)) return v;
   const gn = (t) => +((/^(\d+)/.exec(String(t || '')) || [])[1]) || 2, gd = (t) => (/Ø\s*([\d\/\-]+)/.exec(String(t || '')) || [])[1];
   const db = BARS[ov.db] ? ov.db : gd(v.sup) || S.cfg.dbVC, B = BARS[db] || BARS['3/4'], nT = ov.nT || gn(v.sup), nB = ov.nB || gn(v.inf), sc = ov.s || v.s || 15;
   const okC = (!v.AsT || nT * B.a >= v.AsT - 1e-6) && (!v.AsB || nB * B.a >= v.AsB - 1e-6);
-  return { ...v, sup: `${nT}Ø${db}"`, inf: `${nB}Ø${db}"`, nT, nB, dbVC: db, s: sc, est: `1@0.05, rto. @${m2s(sc)}`, kg: (nT + nB) * (v.S + 1) * B.kgm + 2 * (v.nl || 0) * v.S * BARS['1/2'].kgm, okC, cuant: true, ov: true };
+  const per = Math.round(ov.pc || v.pc || 0); return { ...v, pc: per || v.pc, sup: txtCapas(nT, db, per), inf: txtCapas(nB, db, per), nT, nB, dbVC: db, s: sc, est: `1@0.05, rto. @${m2s(sc)}`, kg: (nT + nB) * (v.S + 1) * B.kgm + 2 * (v.nl || 0) * v.S * BARS['1/2'].kgm, okC, cuant: true, ov: true };
 }
+// texto de barras por capas: 6Ø3/4" (4+2)
+function txtCapas(n, db, per) { if (!(per > 0) || n <= per) return `${n}Ø${db}"`; const p = []; let r = n; while (r > 0) { p.push(Math.min(per, r)); r -= per; } return `${n}Ø${db}" (${p.join('+')})`; }
 function disVC(v, ov) {
   const cfg = S.cfg, db = BARS[cfg.dbVC] || BARS['3/4'], fc = cfg.fc, fy = cfg.fy, sep = Math.max(2.54, db.d);
   let h = ov.h || Math.max(0.60, Math.ceil(v.S / 7 / 0.05 - 1e-9) * 0.05), r;
   for (let it = 0; it < 12; it++) {
-    const b = ov.b || (h >= 0.7 ? 0.40 : 0.30), bc = b * 100, nmax = Math.floor((bc - 2 * cfg.rec - 2 * 0.95 + sep) / (db.d + sep));
-    const d = h * 100 - cfg.rec - 0.95 - db.d - 1.25, AsMin = 0.7 * Math.sqrt(fc) / fy * bc * d, AsMax = 0.75 * 0.85 * 0.85 * fc / fy * 6000 / (6000 + fy) * bc * d;
-    const AsT = Math.max(asReq(v.Mt, bc, d, fc, fy), AsMin), AsB = Math.max(asReq(v.Mb, bc, d, fc, fy), AsMin);
-    const nT = Math.max(2, Math.ceil(AsT / db.a - 1e-9)), nB = Math.max(2, Math.ceil(AsB / db.a - 1e-9));
+    const b = ov.b || (h >= 0.7 ? 0.40 : 0.30), bc = b * 100, nmax0 = Math.floor((bc - 2 * cfg.rec - 2 * 0.95 + sep) / (db.d + sep)), pcU = Math.round(ov.pc || cfg.vcPorCapa || 0), nmax = pcU > 0 ? Math.max(1, Math.min(nmax0, pcU)) : nmax0;
+    const dUna = h * 100 - cfg.rec - 0.95 - db.d - 1.25, AsMin = 0.7 * Math.sqrt(fc) / fy * bc * dUna, AsMaxF = (dd) => 0.75 * 0.85 * 0.85 * fc / fy * 6000 / (6000 + fy) * bc * dd, paso = db.d + Math.max(2.5, db.d);   // paso entre capas (cm)
+    // el brazo se reduce cuando hay varias capas: se itera con el número de capas
+    const calc = (M) => { let n = 2, nl = 1, dd = dUna, As = 0; for (let k = 0; k < 6; k++) { As = Math.max(asReq(M, bc, dd, fc, fy), 0.7 * Math.sqrt(fc) / fy * bc * dd); n = Math.max(2, Math.ceil(As / db.a - 1e-9)); const nl2 = Math.ceil(n / nmax); if (nl2 === nl) break; nl = nl2; dd = dUna - (nl - 1) * paso / 2; } return { As, n, nl, dd }; };
+    const cT = calc(v.Mt), cB = calc(v.Mb), AsT = cT.As, AsB = cB.As, nT = cT.n, nB = cB.n, d = Math.min(cT.dd, cB.dd), AsMax = AsMaxF(cT.dd);
     const Vc = 0.53 * Math.sqrt(fc) * bc * d / 1000, Vs = Math.max(0, v.Vu / 0.85 - Vc), Av = 2 * BARS['3/8'].a;
     const sCalc = Vs > 0 ? Av * fy * d / (Vs * 1000) : Infinity, sMax = Vs > 1.1 * Math.sqrt(fc) * bc * d / 1000 ? Math.min(d / 4, 30) : Math.min(d / 2, 30);
     const s = Math.max(5, Math.floor(Math.min(sCalc, sMax) / 2.5) * 2.5), VsMax = 2.1 * Math.sqrt(fc) * bc * d / 1000;
     const nl = h >= 0.9 - 1e-9 ? Math.ceil((h * 100 - 2 * cfg.rec - 10) / 30) : 0;
-    const okF = Number.isFinite(AsT) && AsT <= AsMax && nT <= 2 * nmax && nB <= 2 * nmax, okV = Vs <= VsMax;
-    const capas = (n) => (n <= nmax ? `${n}Ø${cfg.dbVC}"` : `${n}Ø${cfg.dbVC}" (${nmax}+${n - nmax})`);
-    r = { b, h, d, AsT, AsB, nT, nB, sup: capas(nT), inf: capas(nB), Vc, Vs, s, nl, okF, okV, rig: h >= v.S / 8 - 1e-9, est: `1@0.05, rto. @${m2s(s)}`, kg: (nT + nB) * (v.S + 1) * db.kgm + 2 * nl * v.S * BARS['1/2'].kgm };
+    const okF = Number.isFinite(AsT) && AsT <= AsMax && nT <= 3 * nmax && nB <= 3 * nmax, okV = Vs <= VsMax;
+    const capas = (n) => txtCapas(n, cfg.dbVC, nmax);
+    r = { b, h, d, AsT, AsB, nT, nB, pc: nmax, pcAuto: nmax0, sup: capas(nT), inf: capas(nB), Vc, Vs, s, nl, okF, okV, rig: h >= v.S / 8 - 1e-9, est: `1@0.05, rto. @${m2s(s)}`, kg: (nT + nB) * (v.S + 1) * db.kgm + 2 * nl * v.S * BARS['1/2'].kgm };
     if ((okF && okV) || ov.h) break;
     h = +(h + 0.10).toFixed(2);
   }
@@ -4126,7 +4129,7 @@ function aplicarEdicion(id, r, f) {
   }
   if (id === 'columnas') return { b: n('b'), h: n('h'), n: n('n') || undefined, db: n('n') ? num(f.db) : undefined, nr: n('nr') || undefined, nrb: n('nrb') || undefined };
   if (id === 'zapatas') return { L: n('L'), B: n('B'), h: n('h'), cx: n('cx'), cy: n('cy') };
-  if (id === 'vcim') { const gi = (k) => (f[k] ? Math.round(num(f[k])) || undefined : undefined); return { b: n('b'), h: n('h'), nT: gi('nT'), nB: gi('nB'), db: f.db && BARS[f.db] ? f.db : undefined, s: n('s') || undefined }; }
+  if (id === 'vcim') { const gi = (k) => (f[k] ? Math.round(num(f[k])) || undefined : undefined); return { b: n('b'), h: n('h'), nT: gi('nT'), nB: gi('nB'), pc: gi('pc'), db: f.db && BARS[f.db] ? f.db : undefined, s: n('s') || undefined }; }
   const cab = parseG(f.cab); return { L: n('L'), t: n('t'), cab: cab ? [cab.n, cab.id] : undefined };
 }
 const inp = (k, t, v) => `<label>${t}<input data-e="${k}" value="${esc(v)}"></label>`;
@@ -4217,7 +4220,7 @@ const gD = (t) => (/Ø\s*([\d\/\-]+)/.exec(String(t || '')) || [])[1];
 function figVC2D(box, r) {
   const draw = () => {
     const W = box.clientWidth, H = box.clientHeight; if (W < 80) return;
-    const rec = S.cfg.rec / 100, db = BARS[gD(r.sup)] || BARS[S.cfg.dbVC] || BARS['3/4'], sep = Math.max(2.54, db.d), nmax = Math.max(1, Math.floor((r.b * 100 - 2 * S.cfg.rec - 2 * 0.95 + sep) / (db.d + sep)));
+    const rec = S.cfg.rec / 100, db = BARS[gD(r.sup)] || BARS[S.cfg.dbVC] || BARS['3/4'], sep = Math.max(2.54, db.d), nmax0 = Math.max(1, Math.floor((r.b * 100 - 2 * S.cfg.rec - 2 * 0.95 + sep) / (db.d + sep))), nmax = r.pc > 0 ? Math.max(1, Math.min(nmax0, r.pc)) : nmax0;
     const nT = +gC(r.sup) || 2, nB = +gC(r.inf) || 2, de = 0.0095;
     const wE = W * 0.62, kE = (wE - 30) / (r.S + 0.4), x0 = 15, y0 = 26, hh = Math.min(H - 70, r.h * kE * 1.6), ky = hh / r.h;
     let s = `<text x="${x0}" y="14" style="font-size:11px;font-weight:600">Elevación ${esc(r.lab)} · L = ${fx(r.S)} m · ${fx(r.b)}×${fx(r.h)} m</text>`;
@@ -4233,8 +4236,8 @@ function figVC2D(box, r) {
     const e0 = rec * kS; s += `<rect x="${sx0 + e0}" y="${sy0 + e0}" width="${bw - 2 * e0}" height="${bh - 2 * e0}" rx="3" fill="none" stroke="var(--steel)" stroke-width="1.6"/>`;
     const rb = db.d / 200 * kS, fila = (n, y, cola) => { const m = Math.min(n, nmax), x1 = sx0 + (rec + de) * kS + rb, x2 = sx0 + bw - (rec + de) * kS - rb; for (let i = 0; i < m; i++) { const x = m === 1 ? (x1 + x2) / 2 : x1 + (x2 - x1) * i / (m - 1); s += `<circle cx="${x}" cy="${y}" r="${rb}" fill="${cola}"/>`; } return n - m; };
     const dy = (db.d / 100 + 0.025) * kS, ySup = sy0 + (rec + de) * kS + rb, yInf = sy0 + bh - (rec + de) * kS - rb;
-    const r1 = fila(nT, ySup, 'var(--acc)'); if (r1 > 0) fila(r1, ySup + dy, 'var(--acc)');
-    const r2 = fila(nB, yInf, 'var(--steel)'); if (r2 > 0) fila(r2, yInf - dy, 'var(--steel)');
+    for (let q = 0, rest = nT; rest > 0 && q < 4; q++) rest = fila(rest, ySup + q * dy, 'var(--acc)');
+    for (let q = 0, rest = nB; rest > 0 && q < 4; q++) rest = fila(rest, yInf - q * dy, 'var(--steel)');
     for (let i = 1; i <= (r.nl || 0); i++) { const y = ySup + (yInf - ySup) * i / ((r.nl || 0) + 1); for (const x of [sx0 + (rec + de) * kS + 2, sx0 + bw - (rec + de) * kS - 2]) s += `<circle cx="${x}" cy="${y}" r="${1.27 / 2 * kS / 100 * 1.0 + 2}" fill="var(--mute)"/>`; }
     s += `<text x="${xs}" y="${sy0 + bh + 14}" style="font-size:11px">${nT}Ø${esc(gD(r.sup) || '')}" sup. · ${nB}Ø${esc(gD(r.inf) || '')}" inf.</text>`;
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
@@ -4254,9 +4257,9 @@ function detVC(el, r) {
   <tr><td>Acero lateral por cara</td><td class="n">${r.nl ? `${r.nl}Ø1/2"` : 'No requiere (h &lt; 0.90 m)'}</td></tr>
   <tr><td>Vu = ΔR (aumento de reacción en la zapata excéntrica)</td><td class="n">${fx(r.Vu, 2)} t · φVc ${fx(0.85 * r.Vc, 2)} t</td></tr>
   <tr><td><b>Estribos Ø3/8"</b></td><td class="n"><b>${r.est}</b></td></tr></tbody></table>
-  ${r.okF ? '' : '<p class="bad">El acero no entra en dos capas o excede el máximo: aumenta h.</p>'}${r.okV ? '' : '<p class="bad">Cortante mayor que el máximo de la sección.</p>'}
+  ${r.okF ? '' : '<p class="bad">El acero no entra en tres capas o excede el máximo: aumenta h o b.</p>'}${r.okV ? '' : '<p class="bad">Cortante mayor que el máximo de la sección.</p>'}
   <p class="mute" style="font-size:13px">Modelo de viga rígida: R1 = P1 + (P1·e + M)/(L − e). La zapata interior se diseña con su carga completa, sin descontar el alivio (criterio conservador). Ancla el acero superior con gancho de 90° en el nudo con la columna del lindero.</p>
-  <h3 style="margin-top:12px">Editar</h3><div class="edit">${inp('b', 'b (m)', r.b)}${inp('h', 'h (m)', r.h)}${inp('nT', 'Barras superiores (cant.)', gC(r.sup))}${inp('nB', 'Barras inferiores (cant.)', gC(r.inf))}${inp('db', 'Diámetro (ej. 5/8)', gD(r.sup) || S.cfg.dbVC)}${inp('s', 'Estribos @ (cm)', r.s || '')}</div>
+  <h3 style="margin-top:12px">Editar</h3><div class="edit">${inp('b', 'b (m)', r.b)}${inp('h', 'h (m)', r.h)}${inp('nT', 'Barras superiores (cant.)', gC(r.sup))}${inp('nB', 'Barras inferiores (cant.)', gC(r.inf))}${inp('pc', 'Barras por capa (máx.)', r.pc || '')}${inp('db', 'Diámetro (ej. 5/8)', gD(r.sup) || S.cfg.dbVC)}${inp('s', 'Estribos @ (cm)', r.s || '')}</div>
   <p class="mute" style="font-size:12.5px;margin:4px 0">Cambia la cantidad o el diámetro para bajar la cuantía; el programa avisa si el acero colocado queda por debajo del requerido.</p>${r.cuant && r.okC === false ? '<p class="bad">El acero colocado es menor que el requerido (As sup. ' + fx(r.AsT) + ' cm², inf. ' + fx(r.AsB) + ' cm²).</p>' : ''}${btns(r.ov)}`;
   figVC2D($('#fVC2'), r);
   const box = $('#fVC'); const draw = () => {
@@ -5358,7 +5361,7 @@ function piezasLosa(L) {
   const X = unic(xs), Y = unic(ys), out = [], mismo = (a, b) => Math.abs(a - b) < 0.06;
   const cub = (x0, x1, y0, y1) => { let ar = 0; const pz = []; for (const P of pols) { const r = recRect(P, x0, x1, y0, y1); if (r.length >= 3) { ar += areaPol(r); pz.push(r); } } return { ar, pz }; };
   const usados = new Set();
-  const pieza = (x0, x1, y0, y1, pz) => { for (const r of pz) { const q = recRect(r, x0 + ins, x1 - ins, y0 + ins, y1 - ins); if (q.length >= 3 && areaPol(q) > 0.3) { const px = q.map((p) => p[0]), py = q.map((p) => p[1]); out.push({ x0: Math.min(...px), x1: Math.max(...px), y0: Math.min(...py), y1: Math.max(...py), c: [0, 0, 0, 0], poly: q }); } } };
+  const pieza = (x0, x1, y0, y1, pz) => { for (const r of pz) { const q = recRect(r, x0 + ins, x1 - ins, y0 + ins, y1 - ins); if (q.length >= 3 && areaPol(q) > 0.12) { const px = q.map((p) => p[0]), py = q.map((p) => p[1]); out.push({ x0: Math.min(...px), x1: Math.max(...px), y0: Math.min(...py), y1: Math.max(...py), c: [0, 0, 0, 0], poly: q }); } } };
   for (const q of panos) {
     const k = cub(q.x0, q.x1, q.y0, q.y1), cel = (q.x1 - q.x0) * (q.y1 - q.y0);
     if (k.ar >= 0.97 * cel) out.push(rect(q)); else if (k.ar > 0.3) pieza(q.x0, q.x1, q.y0, q.y1, k.pz);
@@ -5370,7 +5373,7 @@ function piezasLosa(L) {
     if (vac.some((v) => mismo(v.x0, X[i]) && mismo(v.x1, X[i + 1]) && mismo(v.y0, Y[j]) && mismo(v.y1, Y[j + 1]))) continue;
     // la celda puede estar dentro de un paño más grande: se omite
     const xm = (X[i] + X[i + 1]) / 2, ym = (Y[j] + Y[j + 1]) / 2; if (panos.some((q) => q.x0 < xm && xm < q.x1 && q.y0 < ym && ym < q.y1)) continue;
-    const k = cub(X[i], X[i + 1], Y[j], Y[j + 1]); if (k.ar >= 1.0) pieza(X[i], X[i + 1], Y[j], Y[j + 1], k.pz);
+    const k = cub(X[i], X[i + 1], Y[j], Y[j + 1]); if (k.ar >= 0.4) pieza(X[i], X[i + 1], Y[j], Y[j + 1], k.pz);
   }
   return out;
 }
@@ -5382,6 +5385,7 @@ function construirLosasDet() {
   const mCon = new THREE.MeshLambertMaterial({ color: 0xcfcbc2, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const mLad = new THREE.MeshLambertMaterial({ color: 0xa65f4b, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const mTop = new THREE.MeshLambertMaterial({ color: 0xd8d5cd, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+  const mMacP = new THREE.MeshLambertMaterial({ color: 0xcfcbc2, side: THREE.DoubleSide });
   const mTopP = new THREE.MeshBasicMaterial({ color: 0xdcd9d1, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide });
   const unit = new THREE.BoxGeometry(1, 1, 1), ed = new THREE.EdgesGeometry(unit).attributes.position.array, mOut = new THREE.LineBasicMaterial({ color: 0x20242b, transparent: true, opacity: 0.85 });
   const inst = (list, mat, grp, lineas) => {
@@ -5399,15 +5403,28 @@ function construirLosasDet() {
     // caja: a = eje de las viguetas (0 = x, 1 = y); a0..a1 a lo largo, c0..c1 a lo ancho
     const caja = (dy, a0, a1, c0, c1, zb, zt) => { const A = (a0 + a1) / 2, C = (c0 + c1) / 2, la = a1 - a0, lc = c1 - c0; return dy ? { cx: C, cy: A, cz: (zb + zt) / 2, sx: lc, sy: la, sz: zt - zb } : { cx: A, cy: C, cz: (zb + zt) / 2, sx: la, sy: lc, sz: zt - zb }; };
     for (const r of rects) {
+      const bw0 = r.poly ? Math.min(Math.max(...r.poly.map((p) => p[0])) - Math.min(...r.poly.map((p) => p[0])), Math.max(...r.poly.map((p) => p[1])) - Math.min(...r.poly.map((p) => p[1]))) : Math.min(r.x1 - r.x0, r.y1 - r.y0);
+      const tapa = (poly, zz, mat, ro) => {
+        const cont = []; for (const p of poly) { const q = cont[cont.length - 1]; if (!q || Math.hypot(q.x - p[0], q.y - p[1]) > 1e-4) cont.push(new THREE.Vector2(p[0], p[1])); }
+        if (cont.length > 2 && Math.hypot(cont[0].x - cont[cont.length - 1].x, cont[0].y - cont[cont.length - 1].y) < 1e-4) cont.pop();
+        let tri = []; try { tri = THREE.ShapeUtils.triangulateShape(cont.map((q) => q.clone()), []); } catch (e) { tri = []; }
+        if (!tri.length && cont.length >= 3) for (let k = 1; k + 1 < cont.length; k++) tri.push([0, k, k + 1]);
+        const pos = []; for (const t of tri) for (const k of t) pos.push(cont[k].x, zz, -cont[k].y);
+        if (!pos.length) return; const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        gg.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((v, i) => (i % 3 === 1 ? 1 : 0)), 3)); const tm = new THREE.Mesh(gg, mat); tm.renderOrder = ro; g.add(tm);
+      };
+      if (bw0 < 0.7) {   // alero / paño angosto: losa maciza de todo el peralte
+        const pl = r.poly || [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]];
+        tapa(pl, z, mMacP, 2); tapa(pl, z - h, mMacP, 2);
+        const lp = []; for (let i = 0; i < pl.length; i++) { const a = pl[i], b = pl[(i + 1) % pl.length]; lp.push(a[0], z, -a[1], b[0], z, -b[1], a[0], z - h, -a[1], b[0], z - h, -b[1], a[0], z, -a[1], a[0], z - h, -a[1]); }
+        const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); g.add(new THREE.LineSegments(lg, mOut));
+        for (let i = 0; i < pl.length; i++) { const a = pl[i], b = pl[(i + 1) % pl.length], dx = b[0] - a[0], dy = b[1] - a[1], Ln = Math.hypot(dx, dy); if (Ln < 0.05) continue; const side = new THREE.Mesh(new THREE.PlaneGeometry(Ln, h), mMacP); side.position.set((a[0] + b[0]) / 2, z - h / 2, -(a[1] + b[1]) / 2); side.rotation.y = Math.atan2(dy, dx); g.add(side); }
+        continue;
+      }
       if (r.poly) {   // pieza irregular: viguetas y ladrillos recortados al contorno
         const pa = (p) => (dirY ? p[1] : p[0]), pc = (p) => (dirY ? p[0] : p[1]);
         const cmin = Math.min(...r.poly.map(pc)), cmax = Math.max(...r.poly.map(pc)); if (cmax - cmin < 0.3) continue;
-        const cont = []; for (const p of r.poly) { const q = cont[cont.length - 1]; if (!q || Math.hypot(q.x - p[0], q.y - p[1]) > 1e-4) cont.push(new THREE.Vector2(p[0], p[1])); }
-        if (cont.length > 2 && Math.hypot(cont[0].x - cont[cont.length - 1].x, cont[0].y - cont[cont.length - 1].y) < 1e-4) cont.pop();
-        const cpy = cont.map((q) => q.clone()); let tri = []; try { tri = THREE.ShapeUtils.triangulateShape(cpy, []); } catch (e) { tri = []; }
-        if (!tri.length && cont.length >= 3) for (let k = 1; k + 1 < cont.length; k++) tri.push([0, k, k + 1]);   // abanico si falla (contornos convexos)
-        const pos = []; for (const t of tri) for (const k of t) pos.push(cont[k].x, z, -cont[k].y);
-        if (pos.length) { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((v, i) => (i % 3 === 1 ? 1 : 0)), 3)); const tm = new THREE.Mesh(gg, mTopP); tm.renderOrder = 3; g.add(tm); }
+        tapa(r.poly, z, mTopP, 3);
         const lp = []; for (let i = 0; i < r.poly.length; i++) { const a = r.poly[i], b = r.poly[(i + 1) % r.poly.length]; lp.push(a[0], z, -a[1], b[0], z, -b[1], a[0], z - h, -a[1], b[0], z - h, -b[1]); }
         const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); g.add(new THREE.LineSegments(lg, mOut));
         const franja = (cA, cB, zb, zt) => { for (const [s, e] of intervalosPol(r.poly, dirY, (cA + cB) / 2)) if (e - s > 0.02) mac.push(caja(dirY, s, e, cA, cB, zb, zt)); };
@@ -6098,7 +6115,7 @@ function revitVC() {
     const sup = armaTxt(v.sup) || { n: v.nT || 2, dbmm: dbDef.d * 10 }, inf = armaTxt(v.inf) || { n: v.nB || 2, dbmm: dbDef.d * 10 };
     const s = Math.max(0.05, (v.s || 15) / 100), nE = Math.max(1, Math.ceil((ln - 0.1) / s - 1e-6)), q = new Set(); for (let k = 0; k <= nE; k++) q.add(r3(0.05 + (ln - 0.1) * k / nE));
     out.push({ key: 'VC:' + v.key, lab: v.lab, story: 'Cimentación', x1: r3(a.x), y1: r3(a.y), x2: r3(b.x), y2: r3(b.y), z: 0, b: r3(bw), h: r3(hv), rec: cfg.rec / 100, apIzq: r3(ha), apDer: r3(hb), ln: r3(ln), Lb1: 0, Lb2: 0,
-      sup, inf, bastones: [], lat: v.nl > 0 ? { n: v.nl, dbmm: 12.7 } : null, dbeMm: 9.5, estribos: [...q].sort((x, y) => x - y) });
+      sup, inf, porCapa: v.pc > 0 && Math.max(sup.n, inf.n) > v.pc ? v.pc : 0, bastones: [], lat: v.nl > 0 ? { n: v.nl, dbmm: 12.7 } : null, dbeMm: 9.5, estribos: [...q].sort((x, y) => x - y) });
   }
   return out.length ? { archivo: 'vigas_cimentacion.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm', fc: S.cfg.fc, fy: S.cfg.fy, vigas: out } : null;
 }
