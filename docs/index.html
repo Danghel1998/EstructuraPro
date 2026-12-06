@@ -4555,19 +4555,20 @@ function geoZap() {
   const Z = S.R.zapatas, P = (k) => S.geo?.P?.[k], ov = {}, oculto = new Set(), ids = {};
   const rect = (rot, ua, other, Lal, Bac, hz) => ({ cx: rot ? other : ua, cy: rot ? ua : other, Lx: rot ? Bac : Lal, Ly: rot ? Lal : Bac, hz });
   const aplicar = (k, tipo, c2, d) => { const g = geoDe(k, tipo, c2, d); if (!g) return; Object.assign(ov, g.ov); g.oculto.forEach((x) => oculto.add(x)); };
-  const pv = ZP.prev, plat = pv ? !!pv.platea : !!S.cfg.platea;
-  if (!plat) {
+  const pv = ZP.prev, plat = pv ? !!pv.platea : !!S.cfg.platea, pk = plat ? (pv ? pv.keys : S.cfg.platea?.keys) : null, pvv = pv ? undefined : S.cfg.platea?.v;
+  const rects = [];
+  if (plat) {
+    const pl = calcPlatea({ keys: pk, v: pvv }); if (pl) {
+      const zt = Math.max(...pl.col.map((c) => c.z.p?.z ?? -1e9).filter((v) => v > -1e8), 0), ks = pl.col.map((c) => c.k);
+      rects.push({ key: '__pl', lab: 'Platea', cx: pl.X0 + pl.Lx / 2, cy: pl.Y0 + pl.Ly / 2, Lx: pl.Lx, Ly: pl.Ly, hz: pl.h, z: { key: '__pl', okZP: pl.ok, ok: pl.ok, p: { x: 0, y: 0, z: zt } }, ids: ks, plat: true, ok: pl.ok });
+      if (!pk) return { rects, oculto: new Set(Z.map((z) => z.key)) };
+      ks.forEach((k) => oculto.add(k));
+    }
+  }
+  if (!plat || pk) {
     const reclamar = (k, tipo, c2, d) => { if (ov[k] || oculto.has(k) || (c2 && tipo !== 'aislada' && (ov[c2] || oculto.has(c2)))) return; aplicar(k, tipo, c2, d); };
     if (pv && !pv.platea) reclamar(pv.key, pv.tipo, pv.c2, pv.data);
     for (const [k, e] of Object.entries(S.zd || {})) { if (pv && !pv.platea && k === pv.key) continue; reclamar(k, e.tipo, e.c2, e.data); }
-  }
-  const rects = [];
-  if (plat) {
-    const pl = calcPlatea(); if (pl) {
-      const zt = Math.max(...Z.map((z) => z.p?.z ?? -1e9).filter((v) => v > -1e8), 0);
-      rects.push({ key: '__pl', lab: 'Platea', cx: pl.X0 + pl.Lx / 2, cy: pl.Y0 + pl.Ly / 2, Lx: pl.Lx, Ly: pl.Ly, hz: pl.h, z: { key: '__pl', okZP: pl.ok, ok: pl.ok, p: { x: 0, y: 0, z: zt } }, ids: Z.map((z) => z.key), plat: true, ok: pl.ok });
-      return { rects, oculto: new Set(Z.map((z) => z.key)) };
-    }
   }
   for (const z of Z) {
     if (!P(z.key) || oculto.has(z.key)) continue; const o = ov[z.key];
@@ -5196,6 +5197,19 @@ function solucionesZapata0(r) {
     for (const c2 of vecinos(tp)) { const z2 = S.R.zapatas.find((z) => z.key === c2); evalC(`${tp === 'combinada' ? 'Combinada' : 'Conectada'} con ${z2?.lab || c2}`, tp === 'combinada' ? 'Una sola zapata bajo dos columnas: la resultante cae más centrada. Dimensiones ajustadas hasta que cumpla.' : 'La zapata exterior se une a una interior con una viga de conexión que equilibra el momento. Dimensiones ajustadas hasta que cumpla.', null, tp, c2, undefined, true); }
   }
   o.data = clon(base.data); o.recalculateAndRender();
+  try { // platea parcial: bloque de 4 zapatas (2×2) que contiene a la seleccionada
+    if (p1) {
+      const PP = S.geo.P, zs = S.R.zapatas.filter((z) => PP[z.key]), near = (ax) => [...new Set(zs.map((z) => +PP[z.key][ax].toFixed(2)))].filter((v) => Math.abs(v - p1[ax]) > 0.05).sort((a, b) => Math.abs(a - p1[ax]) - Math.abs(b - p1[ax])).slice(0, 2);
+      const en = (x, y) => zs.find((z) => Math.abs(PP[z.key].x - x) < 0.05 && Math.abs(PP[z.key].y - y) < 0.05);
+      let mejor = null;
+      for (const x2 of near('x')) for (const y2 of near('y')) {
+        const b4 = [en(p1.x, p1.y), en(x2, p1.y), en(p1.x, y2), en(x2, y2)]; if (b4.some((z) => !z)) continue;
+        const keys = b4.map((z) => z.key), q = calcPlatea({ keys }); if (!q) continue;
+        const sc = (q.ok ? 0 : 1e6) + q.A; if (!mejor || sc < mejor.sc) mejor = { sc, keys, q, labs: b4.map((z) => z.lab) };
+      }
+      if (mejor) cands.push({ titulo: `Platea bajo 4 zapatas (${mejor.labs.join(', ')})`, detalle: 'Una losa solo bajo este bloque de 4 columnas; el resto de zapatas queda como está. Respeta el lindero en los lados donde la platea llega al borde del predio. Si algún lado de la platea toca otra zapata, revisa la planta.', ok: mejor.q.ok, platea: true, keys: mejor.keys, info: `${fx(mejor.q.Lx)} × ${fx(mejor.q.Ly)} m · h ${fx(mejor.q.h)} m · ${fx(mejor.q.m3)} m³ concreto`, quedan: mejor.q.ok ? [] : ['La platea parcial no cumple presión, punzonamiento o corte'] });
+    }
+  } catch (e) { console.error(e); }
   const pl = calcPlatea();
   if (pl) cands.push({ titulo: 'Platea de cimentación bajo todas las columnas', detalle: 'Una sola losa de cimentación: reparte las cargas y absorbe diferencias entre columnas. Cuesta más concreto, pero evita zapatas que se tocan o se traslapan.', ok: pl.ok, platea: true, info: `${fx(pl.Lx)} × ${fx(pl.Ly)} m · h ${fx(pl.h)} m · Ø${pl.aX.id}" @ ${m2s(pl.aX.s)} (X) / @ ${m2s(pl.aY.s)} (Y) · ${fx(pl.kg, 0)} kg`, quedan: pl.ok ? [] : ['Revisa presión, punzonamiento o corte'] });
   return cands;
@@ -5226,13 +5240,13 @@ function abrirSoluciones(mod, key) {
   document.addEventListener('keydown', ek);
   m.addEventListener('click', (e) => { if (e.target === m || e.target.dataset.x !== undefined) cerrar(); });
   m.querySelector('[data-ed]').onclick = () => { cerrar(); if (mod === 'columnas') elegirColumna(key); else if (mod === 'vigas') elegirViga(key); else if (mod === 'zapatas') elegirZapata(key); else { S.sel.muros = key; renderMod('muros'); } };
-  $$('[data-v]', m).forEach((b) => b.addEventListener('click', () => { const c = cands[+b.dataset.v]; ZP.prev = c.platea ? { platea: true } : { key, tipo: c.tipo, c2: c.c2, data: c.zdata }; $$('.soli', m).forEach((x) => x.classList.remove('prev')); b.closest('.soli').classList.add('prev'); refrescarGeo(); }));
+  $$('[data-v]', m).forEach((b) => b.addEventListener('click', () => { const c = cands[+b.dataset.v]; ZP.prev = c.platea ? { platea: true, keys: c.keys } : { key, tipo: c.tipo, c2: c.c2, data: c.zdata }; $$('.soli', m).forEach((x) => x.classList.remove('prev')); b.closest('.soli').classList.add('prev'); refrescarGeo(); }));
   $$('[data-i]', m).forEach((b) => b.addEventListener('click', () => {
     const c = cands[+b.dataset.i]; cerrar();
     if (mod === 'columnas') { S.ov.columnas[key] = c.ov; delete S.cd[key]; const i = S.R.columnas.findIndex((x) => x.key === key); S.R.columnas[i] = disColumna(r, c.ov); delete S.R.columnas[i].okZP; elegirColumna(key); }
     else if (mod === 'vigas') { S.ov.vigas[key] = { ...(S.ov.vigas[key] || {}), tor: c.D.tipoTorsion === 'compatibilidad' ? 'compat' : 'equil' }; S.vd[key] = clon(c.D); const i = S.R.vigas.findIndex((x) => x.key === key); S.R.vigas[i] = disViga(r, {}); elegirViga(key); }
     else if (mod === 'zapatas') {
-      if (c.platea) { S.cfg.platea = { v: 0 }; guardar(); const pl0 = calcPlatea(); S.R.zapatas.forEach((z) => { z.okZP = !!pl0?.ok; }); navHTML(); renderZapatas(); refrescarGeo(); }
+      if (c.platea) { const ks = c.keys; if (ks) ks.forEach((k) => { delete S.zd[k]; }); S.cfg.platea = ks ? { v: 0, keys: ks } : { v: 0 }; guardar(); const pl0 = calcPlatea({ keys: ks }); S.R.zapatas.forEach((z) => { if (!ks || ks.includes(z.key)) z.okZP = !!pl0?.ok; }); navHTML(); renderZapatas(); refrescarGeo(); }
       else { if (S.cfg.platea) { delete S.cfg.platea; guardar(); S.R.zapatas.forEach((z) => { delete z.okZP; }); } ZP.cur = { c1: key, tipo: c.tipo, c2: c.c2 }; ZP.ctl.data = clon(c.zdata); recalcZP(); renderZapatas(); refrescarGeo(); }
     }
     else { S.ov.muros[key] = c.ov; const i = S.R.muros.findIndex((x) => x.key === key); S.R.muros[i] = disMuro(r, c.ov); S.sel.muros = key; renderMod('muros'); }
@@ -5377,12 +5391,14 @@ function renderLosaLo2(sec) {
 // el momento de inercia de la platea, punzonamiento en cada columna y flexión por franjas. Es un prediseño:
 // para el diseño final conviene un modelo de la platea con resortes (SAFE / ETABS).
 function calcPlatea(op = {}) {
-  const cfg = S.cfg, Z = S.R.zapatas.filter((z) => S.geo?.P?.[z.key]);
+  const cfg = S.cfg, ZA = S.R.zapatas.filter((z) => S.geo?.P?.[z.key]), Z = op.keys ? ZA.filter((z) => op.keys.includes(z.key)) : ZA;
   if (Z.length < 2) return null;
   const qa = cfg.qadm * 10, fsis = cfg.fsis || 1.33, fc = cfg.fc, fy = cfg.fy;
   const col = Z.map((z) => ({ k: z.key, lab: z.lab, x: S.geo.P[z.key].x, y: S.geo.P[z.key].y, cx: z.cx, cy: z.cy, z }));
   const xs = col.map((c) => c.x), ys = col.map((c) => c.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const lados = String(cfg.lind || '').split(',').filter(Boolean);
+  const gxs = ZA.map((z) => S.geo.P[z.key].x), gys = ZA.map((z) => S.geo.P[z.key].y), gx0 = Math.min(...gxs), gx1 = Math.max(...gxs), gy0 = Math.min(...gys), gy1 = Math.max(...gys);
+  // en una platea parcial, el lindero solo cuenta en los lados donde la platea llega al borde del predio
+  const lados = String(cfg.lind || '').split(',').filter(Boolean).filter((l) => !op.keys || ({ x0: Math.abs(x0 - gx0) < 1e-6, x1: Math.abs(x1 - gx1) < 1e-6, y0: Math.abs(y0 - gy0) < 1e-6, y1: Math.abs(y1 - gy1) < 1e-6 })[l]);
   const cmin = (f) => col.filter((c) => Math.abs(f(c)) < 1e-6)[0] || col[0];
   const ancla = (lado, borde, v, c, dim) => (lados.includes(lado) ? dLind(dim(c)) : v);
   const calcCon = (v) => {
@@ -5440,10 +5456,10 @@ function calcPlatea(op = {}) {
 function pintarPlatea() {
   const top = $('#zTop'); if (!top) return;
   let el = $('#zPlatea');
-  const pl = S.cfg.platea ? calcPlatea({ v: S.cfg.platea.v }) : null;
+  const pl = S.cfg.platea ? calcPlatea({ v: S.cfg.platea.v, keys: S.cfg.platea.keys }) : null;
   if (!pl) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'zPlatea'; top.insertAdjacentElement('afterend', el); }
-  S.R.zapatas.forEach((z) => { z.okZP = pl.ok; });
+  S.R.zapatas.forEach((z) => { if (!S.cfg.platea.keys || S.cfg.platea.keys.includes(z.key)) z.okZP = pl.ok; });
   const f = (x, d = 2) => fx(x, d);
   const W = 520, H = 330, k = Math.min((W - 60) / pl.Lx, (H - 60) / pl.Ly), X = (x) => 30 + (x - pl.X0) * k, Y = (y) => H - 30 - (y - pl.Y0) * k;
   const esq = [[pl.X0, pl.Y0], [pl.X1, pl.Y0], [pl.X1, pl.Y1], [pl.X0, pl.Y1]], g = pl.serv.reduce((a, s) => (s.qmax / s.lim > a.qmax / a.lim ? s : a), pl.serv[0]);
@@ -5456,8 +5472,8 @@ function pintarPlatea() {
   <tr><td>Presión crítica</td><td class="n">${f(g.qmax / 10, 3)} kg/cm² ≤ ${f(g.lim / 10, 3)} (${esc(g.lab)}) ${pill(pl.okS)}</td></tr><tr><td>Punzonamiento (peor columna)</td><td class="n">${f(Math.max(...pl.punz.map((q) => q.r)) * 100, 0)} % ${pill(pl.okP)}</td></tr><tr><td>Corte en voladizo</td><td class="n">${f(pl.cort.Vu)} ≤ ${f(pl.cort.cap)} t/m ${pill(pl.cort.ok)}</td></tr>
   <tr><td>Concreto · acero aprox.</td><td class="n">${f(pl.m3, 1)} m³ · ${f(pl.kg, 0)} kg</td></tr></tbody></table></div></div>
   <p class="mute" style="font-size:12.5px;margin:8px 0 0">Flexión: voladizo qu·v²/2 y tramos interiores qu·L²/10 por metro de franja; los momentos locales de ETABS se suman en valor absoluto (del lado seguro). Si pones un voladizo, se usa tal cual; si lo dejas en blanco, la app lo aumenta hasta que la presión cumpla.</p></div>`;
-  $('#plQuitar').onclick = () => { delete S.cfg.platea; guardar(); S.zd = {}; S.R.zapatas.forEach((z) => { delete z.okZP; }); elegirZapata(ZP.cur.c1, undefined, undefined, true); navHTML(); refrescarGeo(); aviso('Se volvió al diseño por zapatas.'); };
-  $('#plV').onchange = (e) => { const x = num(e.target.value); S.cfg.platea = { v: x > 0 ? x : 0 }; guardar(); pintarPlatea(); navHTML(); refrescarGeo(); };
+  $('#plQuitar').onclick = () => { const ks = S.cfg.platea?.keys; delete S.cfg.platea; guardar(); if (ks) ks.forEach((k) => { delete S.zd[k]; }); else S.zd = {}; S.R.zapatas.forEach((z) => { if (!ks || ks.includes(z.key)) delete z.okZP; }); elegirZapata(ZP.cur.c1, undefined, undefined, true); navHTML(); refrescarGeo(); aviso('Se volvió al diseño por zapatas.'); };
+  $('#plV').onchange = (e) => { const x = num(e.target.value); S.cfg.platea = { ...S.cfg.platea, v: x > 0 ? x : 0 }; guardar(); pintarPlatea(); navHTML(); refrescarGeo(); };
   navHTML();
 }
 
