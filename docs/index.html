@@ -4512,28 +4512,49 @@ function sugerir(r, tipo) {
   return best || '';
 }
 
+// rectángulos (planta) que resultan de un diseño de ZapatasPro: aislada, combinada o conectada
+function geoDe(k, tipo, c2, d) {
+  const Z = S.R.zapatas, P = (q) => S.geo?.P?.[q], ov = {}, oculto = [];
+  const rect = (rot, ua, other, Lal, Bac, hz) => ({ cx: rot ? other : ua, cy: rot ? ua : other, Lx: rot ? Bac : Lal, Ly: rot ? Lal : Bac, hz });
+  const z1 = Z.find((z) => z.key === k), p1 = P(k); if (!z1 || !p1 || !d) return null;
+  const p2 = c2 && P(c2), z2 = Z.find((z) => z.key === c2);
+  if (tipo === 'aislada' || !p2 || !z2) {
+    const g = d.isolated; if (!g) return null; const rot = z1.dirs?.some((q) => q.d === 'y') && !z1.dirs.some((q) => q.d === 'x');
+    const Lx = rot ? g.B : g.L, Ly = rot ? g.L : g.B, sx = Math.sign(z1.ox || 0), sy = Math.sign(z1.oy || 0);
+    ov[k] = { cx: p1.x + (z1.ox || 0) + sx * (Lx - z1.L) / 2, cy: p1.y + (z1.oy || 0) + sy * (Ly - z1.B) / 2, Lx, Ly, hz: +g.h, ids: [k] }; return { ov, oculto };
+  }
+  const rot = Math.abs(p2.y - p1.y) > Math.abs(p2.x - p1.x), u1 = rot ? p1.y : p1.x, u2 = rot ? p2.y : p2.x, sg = Math.sign(u2 - u1) || 1, o1 = rot ? p1.x : p1.y, o2 = rot ? p2.x : p2.y;
+  if (tipo === 'combinada') {
+    const c = d.combined; if (!c) return null; const ini = u1 - sg * c.a1;
+    ov[k] = { ...rect(rot, ini + sg * c.L / 2, o1, c.L, c.B, +c.h), lab: `${z1.lab} + ${z2.lab}`, ids: [k, c2] }; oculto.push(c2);
+  } else {
+    const c = d.connected; if (!c) return null; const ini = u1 - sg * c.col1_L / 2;
+    ov[k] = { ...rect(rot, ini + sg * c.L1 / 2, o1, c.L1, c.B1, +c.h1), ids: [k] }; ov[c2] = { ...rect(rot, u2, o2, c.L2, c.B2, +c.h2), ids: [c2] };
+  }
+  return { ov, oculto };
+}
+// líneas del lindero de propiedad (coordenadas del modelo) según los ejes marcados en Linderos
+function limitesLind() {
+  const lados = String(S.cfg.lind || '').split(',').filter(Boolean), Z = S.R.zapatas.filter((z) => S.geo?.P?.[z.key]), L = {};
+  if (!lados.length || !Z.length) return L;
+  const xs = Z.map((z) => S.geo.P[z.key].x), ys = Z.map((z) => S.geo.P[z.key].y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const ref = (f, v) => Z.find((z) => Math.abs(f(S.geo.P[z.key]) - v) < 1e-6) || Z[0];
+  if (lados.includes('x0')) L.x0 = x0 - dLind(ref((p) => p.x, x0).cx); if (lados.includes('x1')) L.x1 = x1 + dLind(ref((p) => p.x, x1).cx);
+  if (lados.includes('y0')) L.y0 = y0 - dLind(ref((p) => p.y, y0).cy); if (lados.includes('y1')) L.y1 = y1 + dLind(ref((p) => p.y, y1).cy);
+  return L;
+}
+// rectángulos del diseño que se pasan del lindero (tolerancia 2 cm): devuelve las etiquetas
+function fueraLindero(g, tol = 0.02) {
+  const L = limitesLind(), out = []; if (!g) return out;
+  for (const [k, q] of Object.entries(g.ov)) { const e = []; if (L.x0 !== undefined && q.cx - q.Lx / 2 < L.x0 - tol) e.push('X mín'); if (L.x1 !== undefined && q.cx + q.Lx / 2 > L.x1 + tol) e.push('X máx'); if (L.y0 !== undefined && q.cy - q.Ly / 2 < L.y0 - tol) e.push('Y mín'); if (L.y1 !== undefined && q.cy + q.Ly / 2 > L.y1 + tol) e.push('Y máx'); if (e.length) out.push(`${S.R.zapatas.find((z) => z.key === k)?.lab || k}: ${e.join(', ')}`); }
+  return out;
+}
 // Geometría efectiva de las zapatas en planta y 3D: el prediseño, reemplazado por lo diseñado en ZapatasPro
 // (aislada / combinada / conectada), por la platea si está activa, o por la vista previa de una solución.
 function geoZap() {
   const Z = S.R.zapatas, P = (k) => S.geo?.P?.[k], ov = {}, oculto = new Set(), ids = {};
   const rect = (rot, ua, other, Lal, Bac, hz) => ({ cx: rot ? other : ua, cy: rot ? ua : other, Lx: rot ? Bac : Lal, Ly: rot ? Lal : Bac, hz });
-  const aplicar = (k, tipo, c2, d) => {
-    const z1 = Z.find((z) => z.key === k), p1 = P(k); if (!z1 || !p1 || !d) return;
-    const p2 = c2 && P(c2), z2 = Z.find((z) => z.key === c2);
-    if (tipo === 'aislada' || !p2 || !z2) {
-      const g = d.isolated; if (!g) return; const rot = z1.dirs?.some((q) => q.d === 'y') && !z1.dirs.some((q) => q.d === 'x');
-      const Lx = rot ? g.B : g.L, Ly = rot ? g.L : g.B, sx = Math.sign(z1.ox || 0), sy = Math.sign(z1.oy || 0);
-      ov[k] = { cx: p1.x + (z1.ox || 0) + sx * (Lx - z1.L) / 2, cy: p1.y + (z1.oy || 0) + sy * (Ly - z1.B) / 2, Lx, Ly, hz: +g.h, ids: [k] }; return;
-    }
-    const rot = Math.abs(p2.y - p1.y) > Math.abs(p2.x - p1.x), u1 = rot ? p1.y : p1.x, u2 = rot ? p2.y : p2.x, sg = Math.sign(u2 - u1) || 1, o1 = rot ? p1.x : p1.y, o2 = rot ? p2.x : p2.y;
-    if (tipo === 'combinada') {
-      const c = d.combined; if (!c) return; const ini = u1 - sg * c.a1;
-      ov[k] = { ...rect(rot, ini + sg * c.L / 2, o1, c.L, c.B, +c.h), lab: `${z1.lab} + ${z2.lab}`, ids: [k, c2] }; oculto.add(c2);
-    } else {
-      const c = d.connected; if (!c) return; const ini = u1 - sg * c.col1_L / 2;
-      ov[k] = { ...rect(rot, ini + sg * c.L1 / 2, o1, c.L1, c.B1, +c.h1), ids: [k] }; ov[c2] = { ...rect(rot, u2, o2, c.L2, c.B2, +c.h2), ids: [c2] };
-    }
-  };
+  const aplicar = (k, tipo, c2, d) => { const g = geoDe(k, tipo, c2, d); if (!g) return; Object.assign(ov, g.ov); g.oculto.forEach((x) => oculto.add(x)); };
   const pv = ZP.prev, plat = pv ? !!pv.platea : !!S.cfg.platea;
   if (!plat) {
     const reclamar = (k, tipo, c2, d) => { if (ov[k] || oculto.has(k) || (c2 && tipo !== 'aislada' && (ov[c2] || oculto.has(c2)))) return; aplicar(k, tipo, c2, d); };
@@ -4590,6 +4611,7 @@ function kpisZP() {
   const o = ZP.ctl, g = o.bearingResults, s = o.structResults, t = o.data.footing_type, kg = ZP.mod.knToKg, p = (v) => `${fx(v)} kg/cm²`;
   if (!g || !s) return [];
   const K = [];
+  try { const fl = ZP.cur ? fueraLindero(geoDe(ZP.cur.c1, t, ZP.cur.c2, o.data)) : []; if (String(S.cfg.lind || '')) K.push({ t: 'Lindero de propiedad', v: fl.length ? 'Se pasa' : 'Dentro', r: fl.length ? fl.join(' · ') : 'no invade el predio vecino', ok: !fl.length, pr: fl.length ? 1.2 : 0 }); } catch (e) { console.error(e); }
   if (t === 'conectada') K.push({ t: 'Presión de contacto Z1 / Z2', v: `${fx(g.q1_kgcm2)} / ${fx(g.q2_kgcm2)}`, r: `≤ ${p(g.q_adm_eff_kgcm2)}`, ok: g.pass_bearing_1 && g.pass_bearing_2, pr: Math.max(g.q1_kgcm2, g.q2_kgcm2) / g.q_adm_eff_kgcm2 });
   else if (g.hasSeismic) K.push({ t: 'Presión de contacto (envolvente)', v: p(g.seismic_envelope.governing_q_kgcm2), r: g.seismic_envelope.governingRow.label, ok: g.pass_bearing, pr: g.seismic_envelope.governing_q_kgcm2 / g.seismic_envelope.governingRow.limit_kgcm2 });
   else K.push({ t: 'Presión de contacto', v: p(g.q_max_kgcm2), r: `≤ ${p(g.q_adm_kgcm2)}`, ok: g.pass_bearing, pr: g.q_max_kgcm2 / g.q_adm_kgcm2 });
@@ -5112,7 +5134,8 @@ function solucionesZapata(r) {
   const o = ZP.ctl, ligero = [['updateStatusBadges'], ['updateStructuralSummary'], ['generateCalculationReport'], ['_updateRebar3DLegendDims']], orig = {}, rU = o.renderer?.updateData, r3 = o.renderer3D;
   // durante las pruebas se omite el dibujo (planos, 3D de detalle, memoria): solo se calcula
   for (const [m] of ligero) { orig[m] = o[m]; o[m] = () => {}; } if (o.renderer) o.renderer.updateData = () => {}; o.renderer3D = null;
-  try { return solucionesZapata0(r); } finally { for (const [m] of ligero) o[m] = orig[m]; if (o.renderer && rU) o.renderer.updateData = rU; o.renderer3D = r3; try { o.recalculateAndRender(); } catch (e) { console.error(e); } }
+  const cur0 = ZP.cur;
+  try { return solucionesZapata0(r); } finally { ZP.cur = cur0; for (const [m] of ligero) o[m] = orig[m]; if (o.renderer && rU) o.renderer.updateData = rU; o.renderer3D = r3; try { o.recalculateAndRender(); } catch (e) { console.error(e); } }
 }
 function solucionesZapata0(r) {
   const o = ZP.ctl, cur = ZP.cur, base = { c1: cur.c1, tipo: cur.tipo, c2: cur.c2, data: clon(o.data) }, K0 = kpisZP(), cands = [];
@@ -5122,7 +5145,7 @@ function solucionesZapata0(r) {
       let data;
       if (tipo === base.tipo && c2 === base.c2) data = clon(base.data);
       else { const p = datosZP(base.c1, tipo, c2); o.data = mezclar(clon(ZP.mod.DEFAULT_FOOTING_DATA), p.data); o.data.foundation.has_soil_study = base.data.foundation.has_soil_study; if (p.predim) { try { o['predimension' + p.predim](); } catch (e) {} } data = clon(o.data); }
-      o.data = data; if (predim) { try { o[predim](); } catch (e) {} }
+      ZP.cur = { c1: base.c1, tipo, c2 }; o.data = data; if (predim) { try { o[predim](); } catch (e) {} }
       if (fn) fn(o.data);
       o.recalculateAndRender();
       if (auto && tipo === 'combinada') { // centra la zapata en la resultante de servicio (gravedad) para quitar la excentricidad longitudinal
@@ -5134,12 +5157,14 @@ function solucionesZapata0(r) {
         const cp = tt === 'conectada' ? ['L1', 'B1', 'L2', 'B2'] : ['L', 'B'], hh = tt === 'conectada' ? ['h1', 'h2'] : ['h'];
         for (let it = 0; it < 45; it++) {
           const K = kpisZP(), dv = devFalla(o), mal = (re) => K.some((k) => !k.ok && re.test(k.t)); if (!K.some((k) => !k.ok) && !dv && o.structResults?.pass_all_structural !== false) break;
-          let cambio = false;
+          let cambio = false; const prevD = clon(o.data[ky]);
           if (mal(/Presión|Excentricidad/)) { cp.forEach((c) => { if (tt === 'combinada' && c === 'L' && !mal(/Presión/)) return; if (tt === 'combinada' && c === 'L') { o.data.combined.a1 = +((+o.data.combined.a1) + 0.05).toFixed(3); o.data[ky].L = +((+o.data[ky].L) + 0.1).toFixed(3); return; } o.data[ky][c] = +((+o.data[ky][c] || 0) + 0.1).toFixed(3); }); cambio = true; }
           if (dv && !mal(/Presión|Excentricidad/) && tt === 'combinada') { o.data.combined.a1 = +((+o.data.combined.a1) + 0.05).toFixed(3); o.data.combined.L = +((+o.data.combined.L) + 0.1).toFixed(3); cambio = true; }
           else if (dv && !mal(/Presión|Excentricidad/)) { cp.forEach((c) => { if (c.startsWith('B') && tt !== 'aislada') return; o.data[ky][c] = +((+o.data[ky][c] || 0) + 0.1).toFixed(3); }); cambio = true; }
           if (mal(/Corte|Punz|viga|Flexi|Acero/i)) { hh.forEach((c) => { o.data[ky][c] = +((+o.data[ky][c] || 0) + 0.05).toFixed(3); }); cambio = true; }
-          if (!cambio) break; o.recalculateAndRender();
+          if (!cambio) break;
+          if (fueraLindero(geoDe(base.c1, tipo === 'aislada' ? 'aislada' : tt, c2 || base.c2, o.data)).length) { o.data[ky] = prevD; if (tt === 'combinada' && dv && !mal(/Presión|Excentricidad/)) { o.data.combined.L = +((+o.data.combined.L) + 0.1).toFixed(3); if (fueraLindero(geoDe(base.c1, tt, c2 || base.c2, o.data)).length) { o.data[ky] = prevD; break; } } else break; }
+          o.recalculateAndRender();
         }
       }
       const res = resumenZP(), K = kpisZP(), d2 = clon(o.data);
@@ -5185,7 +5210,7 @@ function abrirSoluciones(mod, key) {
   m.innerHTML = `<div class="solc" role="dialog" aria-label="Soluciones"><div class="solh"><div><h3>${nombre} ${esc(r.lab)}${r.story ? " · " + esc(r.story) : ""}</h3><div class="mute" style="font-size:13px">Qué falla y qué podemos hacer</div></div><button class="btn" data-x>Cerrar</button></div>
   <div class="solf">${fallas.map((f) => { const k = Object.keys(EXPLICA).find((x) => f.startsWith(x)); return `<div><b class="bad">✗ ${esc(f)}</b>${k ? `<div class="mute">${EXPLICA[k]}</div>` : ''}</div>`; }).join('') || '<div class="mute">Sin fallas registradas.</div>'}</div>
   <h3 style="margin:14px 0 6px;font-size:15px">Soluciones probadas con el mismo cálculo</h3>
-  <div class="soll">${cands.map((c, i) => `<div class="soli ${c.ok ? 'ok1' : ''}"><div><b>${esc(c.titulo)}</b> ${pill(c.ok, c.ok ? 'Cumple' : 'Aún no cumple')}<div class="mute">${esc(c.detalle)}</div><div class="solinfo">${esc(c.info)}${c.quedan?.length ? `<br><span class="bad">${esc(c.quedan.slice(0, 2).join(' · '))}</span>` : ''}</div></div><div style="display:flex;flex-direction:column;gap:6px">${mod === 'zapatas' ? `<button class="btn" data-v="${i}">Ver en planta y 3D</button>` : ''}<button class="btn ${c.ok ? 'pri' : ''}" data-i="${i}">Aplicar</button></div></div>`).join('')}</div>
+  <div class="soll">${cands.map((c, i) => `<div class="soli ${c.ok ? 'ok1' : ''}"><div><b>${esc(c.titulo)}</b> ${pill(c.ok, c.ok ? 'Cumple' : 'Aún no cumple')}<div class="mute">${esc(c.detalle)}</div><div class="solinfo">${esc(c.info)}${c.quedan?.length ? `<br><span class="bad">${esc(c.quedan.slice(0, 2).join(' · '))}</span>` : ''}</div></div><div style="display:flex;flex-direction:column;gap:6px">${mod === 'zapatas' ? `<button class="btn" data-v="${i}">Vista previa</button>` : ''}<button class="btn ${c.ok ? 'pri' : ''}" data-i="${i}">Aplicar</button></div></div>`).join('')}</div>
   ${gem.length ? `<label class="solg" style="display:flex;gap:8px;align-items:flex-start;margin:12px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px"><input type="checkbox" id="solTodos" checked style="margin-top:3px"><span><b>Aplicar también a los pisos con el mismo elemento</b><span class="mute" style="display:block;font-size:12.5px">Misma posición y misma sección en: ${esc(gem.map((x) => x.story + (x.ok ? '' : ' ✗')).join(', '))}. Cada uno se vuelve a calcular con sus propias cargas.</span></span></label>` : ''}
   <p class="mute" style="font-size:12.5px;margin:12px 0 0">Aplicar cambia solo este elemento (o los marcados arriba). Si cambias la sección, recuerda actualizarla también en el modelo de ETABS y volver a analizar.</p>
   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn" data-ed>Editar a mano</button></div></div>`;
