@@ -315,6 +315,7 @@ namespace EstructuraProRevit
             {
                 // gancho0/1: +1 hacia arriba, -1 hacia abajo, 0 sin gancho
                 double leg = 12 * mm / 1000.0;   // E.060 7.1: gancho a 90° con extensión 12db
+                if (key.StartsWith("VC:")) { gancho0 = 0; gancho1 = 0; }   // VC: el gancho colgaba bajo la parrilla en el nudo y se veía como varilla suelta
                 var c = new List<Curve>(); var a0 = P(s0, t, zz); var a1 = P(s1, t, zz);
                 if (gancho0 != 0) c.Add(Line.CreateBound(P(s0, t, zz + gancho0 * leg), a0));
                 c.Add(Line.CreateBound(a0, a1));
