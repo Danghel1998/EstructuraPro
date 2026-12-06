@@ -1673,7 +1673,9 @@ const CPRO = (function () {
       const modo = String(data.modo_armadura || 'uniforme');
       const bars = [];
       const push = (x, y, info) => bars.push({ x, y, area: info.area, db: info.db });
-      if (modo === 'combinado') {
+      if (modo === 'filas') {
+        (data.filas || []).forEach(f => { const iF = getInfoVarilla(cleanFloat(f.db, 1.59)); const nF = Math.max(0, Math.trunc(cleanFloat(f.n, 0))); const dpF = rec + dbEst + iF.db / 2.0; for (let k = 0; k < nF; k++) push(nF === 1 ? b / 2 : dpF + k * (b - 2 * dpF) / (nF - 1), Math.min(h - dpF, Math.max(dpF, cleanFloat(f.y, dpF))), iF); });
+      } else if (modo === 'combinado') {
         const iE = getInfoVarilla(cleanFloat(data.db_esq, 1.91));
         const iB = getInfoVarilla(cleanFloat(data.db_cara_b, 1.59));
         const iH = getInfoVarilla(cleanFloat(data.db_cara_h, 1.59));
@@ -2028,7 +2030,14 @@ const CPRO = (function () {
         let numVarillas, dbLongCm, asBarras, rotuloAcero;
         const dbEstCm = cleanFloat(data.db_est, 0.95);
 
-        if (modoArmadura === 'combinado') {
+        if (modoArmadura === 'filas') {
+          const fl = (data.filas || []).filter(f => cleanFloat(f.n, 0) > 0); if (!fl.length) return { exito: false, error: 'Define al menos una fila con barras.' };
+          numVarillas = fl.reduce((a, f) => a + Math.trunc(cleanFloat(f.n, 0)), 0); if (numVarillas < 4) return { exito: false, error: 'Se requieren al menos 4 varillas longitudinales.' };
+          asBarras = fl.reduce((a, f) => a + Math.trunc(cleanFloat(f.n, 0)) * getInfoVarilla(cleanFloat(f.db, 1.59)).area, 0);
+          dbLongCm = Math.max(...fl.map(f => cleanFloat(f.db, 1.59)));
+          const grp = new Map(); fl.forEach(f => { const nm = getInfoVarilla(cleanFloat(f.db, 1.59)).nombre; grp.set(nm, (grp.get(nm) || 0) + Math.trunc(cleanFloat(f.n, 0))); });
+          rotuloAcero = [...grp.entries()].map(([nm, q]) => `${q} Ø ${nm}`).join(' + ');
+        } else if (modoArmadura === 'combinado') {
           const dbEsq = cleanFloat(data.db_esq, 1.91);
           const nCaraB = Math.trunc(cleanFloat(data.n_cara_b, 2));
           const dbCaraB = cleanFloat(data.db_cara_b, 1.59);
@@ -2281,7 +2290,9 @@ const CPRO = (function () {
 
       const list = [];
 
-      if (modo === 'combinado') {
+      if (modo === 'filas') {
+        (inp.filas || []).forEach(f => { const nF = Math.max(0, Math.trunc(f.n || 0)); const yy = Math.min(stH, Math.max(0, (f.y || 0) - rec)); for (let k = 0; k < nF; k++) list.push({ x: nF === 1 ? stW / 2 : k * stW / (nF - 1), y: yy, db: f.db || 1.59, tipo: 'fila' }); });
+      } else if (modo === 'combinado') {
         const dbEsq = inp.db_esq || 1.91;
         const dbB = inp.db_cara_b || 1.59;
         const dbH = inp.db_cara_h || 1.59;
@@ -2351,6 +2362,7 @@ const CPRO = (function () {
         fc: getVal('col-fc', 210),
         fy: getVal('col-fy', 4200),
         modo_armadura: modoArmadura,
+        filas: (() => { const F = []; for (let i = 0; i < 8; i++) { const el = document.getElementById('col-fn' + i); const n = el ? Math.round(parseFloat(el.value)) : 0; if (n > 0) F.push({ y: parseFloat(document.getElementById('col-fy' + i).value) || 0, n, db: parseFloat(document.getElementById('col-fd' + i).value) || 1.59 }); } return F.sort((p, q) => p.y - q.y); })(),
         num_varillas: getVal('col-nvar', 8),
         db_long: getVal('col-diam-var', 1.59),
         db_esq: getVal('col-diam-esq', 1.91),
@@ -3634,16 +3646,16 @@ const OPC_COL = DB_COL.flatMap((db) => N_COL.map((n) => ({ n, db, as: n * getInf
 function cabeCol(n, db, b, h, rec) { const { nB, nH } = repartoUniforme(n, b, h); const lib = (lado, k) => (lado - 2 * (rec + 0.95) - db) / (k + 1) - db; return lib(b, nB) >= Math.max(4, 1.5 * db) && lib(h, nH) >= Math.max(4, 1.5 * db); }
 function disColumna(base, ov) {
   const cfg = S.cfg, b = ov.b || base.sec.b, h = ov.h || base.sec.h, Ag = b * h;
-  const dat = (n, db, nr, nrb) => ({ b, h, fc: cfg.fc, fy: cfg.fy, rec: cfg.rec, h_libre: base.hl, modo_armadura: 'uniforme', num_varillas: n, db_long: db, db_est: ov.dbe || 0.95, n_ramas: nr, n_ramas_b: nrb, vu_fuente: ov.vu ? 'manual' : 'capacidad', vu_actuante: ov.vu || 0, combos: base.combos });
+  const dat = (n, db, nr, nrb) => ({ b, h, fc: cfg.fc, fy: cfg.fy, rec: cfg.rec, h_libre: base.hl, modo_armadura: ov.filas ? 'filas' : 'uniforme', filas: ov.filas, num_varillas: n, db_long: db, db_est: ov.dbe || 0.95, n_ramas: nr, n_ramas_b: nrb, vu_fuente: ov.vu ? 'manual' : 'capacidad', vu_actuante: ov.vu || 0, combos: base.combos });
   let res = null, pick = null;
-  const lista = ov.n ? [{ n: ov.n, db: ov.db }] : OPC_COL.filter((o) => o.as >= 0.01 * Ag - 1e-6 && cabeCol(o.n, o.db, b, h, cfg.rec));
+  const lista = ov.filas ? [{ n: ov.filas.reduce((s, f) => s + (+f.n || 0), 0), db: Math.max(...ov.filas.map((f) => +f.db || 0)) }] : ov.n ? [{ n: ov.n, db: ov.db }] : OPC_COL.filter((o) => o.as >= 0.01 * Ag - 1e-6 && cabeCol(o.n, o.db, b, h, cfg.rec));
   for (const o of lista) { const r = calcularColumnaLocal(dat(o.n, o.db, ov.nr || 2, ov.nrb || 2)); if (!r.exito) continue; res = r; pick = o; if (r.cumple_flexocompresion) break; }
   if (!res) return { ...base, b, h, ok: false, err: 'Sección sin armado posible' };
   let nr = ov.nr || 2, nrb = ov.nrb || 2;
   const exigeAsh = cfg.sistema === 'porticos';
   if (exigeAsh && !ov.nr && !res.estribos.cumple_ash) { nr = Math.min(4, res.estribos.ash[0].ramas_nec); nrb = Math.min(4, res.estribos.ash[1].ramas_nec); res = calcularColumnaLocal(dat(pick.n, pick.db, nr, nrb)); }
   const ok = res.cumple_flexocompresion && res.cumple_cuantia && res.estribos.cumple_corte && (!exigeAsh || res.estribos.cumple_ash);
-  return { ...base, b, h, n: pick.n, db: pick.db, nr, nrb, dbe: ov.dbe || 0.95, vu: ov.vu || 0, res, ok, ov: !!(ov.b || ov.h || ov.n || ov.dbe || ov.vu || ov.nr) };
+  return { ...base, b, h, n: pick.n, db: pick.db, filas: ov.filas, nr, nrb, dbe: ov.dbe || 0.95, vu: ov.vu || 0, res, ok, ov: !!(ov.b || ov.h || ov.n || ov.dbe || ov.vu || ov.nr || ov.filas) };
 }
 function alturasPiso() {
   const H = {};
@@ -4136,7 +4148,11 @@ function aplicarEdicion(id, r, f) {
     if (bast.some((x) => !x)) { aviso('Bastones: usa el formato 1-5/8, o déjalo vacío.'); return null; }
     aviso(''); return { b: n('b'), h: n('h'), barras: POS.map((_, i) => [i % 2 ? { ...cs } : { ...ci }, bast[i], { n: 0, id: '1/2' }]) };
   }
-  if (id === 'columnas') return { b: n('b'), h: n('h'), n: n('n') || undefined, db: n('n') ? num(f.db) : undefined, nr: n('nr') || undefined, nrb: n('nrb') || undefined };
+  if (id === 'columnas') {
+    let filas;
+    if (f.modo === 'filas') { filas = []; for (let i = 0; i < 12; i++) if (f['fn' + i] !== undefined && num(f['fn' + i]) > 0) filas.push({ y: num(f['fy' + i]), n: Math.round(num(f['fn' + i])), db: num(f['fd' + i]) }); if (filas.reduce((s, q) => s + q.n, 0) < 4) { aviso('Armado por filas: pon al menos 4 barras en total.'); return null; } filas.sort((p, q) => p.y - q.y); aviso(''); }
+    return { b: n('b'), h: n('h'), n: !filas && n('n') ? n('n') : undefined, db: !filas && n('n') ? num(f.db) : undefined, filas, nr: n('nr') || undefined, nrb: n('nrb') || undefined };
+  }
   if (id === 'zapatas') return { L: n('L'), B: n('B'), h: n('h'), cx: n('cx'), cy: n('cy') };
   if (id === 'vcim') { const gi = (k) => (f[k] ? Math.round(num(f[k])) || undefined : undefined); return { b: n('b'), h: n('h'), nT: gi('nT'), nB: gi('nB'), filT: gi('filT'), filB: gi('filB'), dbT: f.dbT && BARS[f.dbT] ? f.dbT : undefined, dbB: f.dbB && BARS[f.dbB] ? f.dbB : undefined, s: n('s') || undefined }; }
   const cab = parseG(f.cab); return { L: n('L'), t: n('t'), cab: cab ? [cab.n, cab.id] : undefined };
@@ -4178,16 +4194,29 @@ function figViga(box, r) {
   };
   draw(); new ResizeObserver(draw).observe(box);
 }
+function filasCol(r) {
+  if (r.filas && r.filas.length) return r.filas.map((q) => ({ y: +q.y, n: +q.n, db: +q.db }));
+  const bars = barrasSeccion({ modo_armadura: 'uniforme', num_varillas: r.n, db_long: r.db }, r.b, r.h, S.cfg.rec, r.dbe || 0.95), g = new Map();
+  bars.forEach((q) => { const k = +q.y.toFixed(1); const o = g.get(k) || { y: k, n: 0, db: q.db }; o.n++; g.set(k, o); });
+  return [...g.values()].sort((p, q) => p.y - q.y);
+}
+function filasHTML(r) {
+  const F = filasCol(r), on = !!(r.filas && r.filas.length), N = Math.max(F.length + 1, 5);
+  return `<h3 style="margin-top:12px">Armado por filas <span class="mute" style="font-weight:400;font-size:12.5px">como en la hoja de Excel: y desde la cara superior, barras por fila y diámetro</span></h3>
+  <div class="edit"><label>Armado<select data-e="modo"><option value="auto" ${on ? '' : 'selected'}>Automático (uniforme)</option><option value="filas" ${on ? 'selected' : ''}>Por filas (manual)</option></select></label></div>
+  <div class="scroll"><table><thead><tr><th>Fila</th><th class="n">y (cm)</th><th class="n">N° barras</th><th>Diámetro</th><th class="n">As (cm²)</th></tr></thead><tbody>${Array.from({ length: N }, (_, i) => { const q = F[i] || { y: '', n: '', db: 1.59 }; return `<tr><td>${i + 1}</td><td class="n"><input class="mini" data-e="fy${i}" value="${q.y}" style="width:54px"></td><td class="n"><input class="mini" data-e="fn${i}" value="${q.n}" style="width:44px"></td><td><select data-e="fd${i}">${DB_COL.map((d) => `<option value="${d}" ${Math.abs(d - q.db) < 0.01 ? 'selected' : ''}>${getInfoVarilla(d).nombre}</option>`).join('')}</select></td><td class="n">${q.n ? fx(q.n * getInfoVarilla(q.db).area) : ''}</td></tr>`; }).join('')}</tbody></table></div>
+  <p class="mute" style="font-size:12.5px">Las barras de cada fila se reparten parejo a lo ancho de b. Deja N° en blanco para quitar una fila. Elige «Por filas» y pulsa Recalcular.</p>`;
+}
 function detCol(el, r) {
   if (!r.res) { el.innerHTML = `<h3>Columna ${esc(r.lab)}</h3><p class="bad">${esc(r.err)}</p>`; return; }
   const res = r.res, e = res.estribos, peor = [...res.combos_e060].sort((a, b) => b.ratio - a.ratio).slice(0, 6);
   el.innerHTML = `<h3>Columna ${esc(r.lab)} ${pill(r.ok)}</h3><div class="sub">${esc(r.story)} · ${esc(r.sec.n)} · ${r.b}×${r.h} cm · hn = ${fx(r.hl)} m${r.ov ? ' · editada' : ''}</div>
   <div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px"><div class="fig" id="fPM" style="min-height:250px"></div><div class="fig" id="fSec" style="min-height:250px"></div></div>
-  <p style="margin:6px 0"><b>${esc(res.rotulo_acero)}</b> · As = ${fx(res.ast_usado)} cm² (ρ = ${fx(res.ast_usado / (r.b * r.h) * 100)}%) · ratio máx ${fx(res.ratio_max)}<br><b>Estribos:</b> ${esc(e.rotulo_estribos)} · Lo = ${fx(e.lo_m)} m · Ve = ${fx(e.capacidad.ve3)} / ${fx(e.capacidad.ve2)} t · Ash ${e.cumple_ash ? '<span class="ok">cumple</span>' : S.cfg.sistema === 'porticos' ? '<span class="bad">no cumple</span>' : '<span class="mute">no exigido en sistema de muros/dual (E.060 21.4)</span>'}</p>
+  <p style="margin:6px 0"><b>${esc(res.rotulo_acero)}</b> · As = ${fx(res.ast_usado)} cm² (ρ = ${fx(res.ast_usado / (r.b * r.h) * 100)}%) · ratio máx ${fx(res.ratio_max)}<br><b>Estribos:</b> ${esc(e.rotulo_estribos)} · Lo = ${fx(e.lo_m)} m · Ve = ${fx(e.capacidad.ve3)} / ${fx(e.capacidad.ve2)} t · Vu amplificado (1.25(CM+CV)+2.5·S) = ${fx(vuAnalisisCol(r))} t ${vuAnalisisCol(r) < Math.max(e.capacidad.ve3, e.capacidad.ve2) - 0.01 ? '(menor que Ve: E.060 permite diseñar con el menor, como en la hoja de Excel; aquí se usa Ve, del lado seguro)' : '(mayor que Ve: rige el cortante por capacidad)'} · Ash ${e.cumple_ash ? '<span class="ok">cumple</span>' : S.cfg.sistema === 'porticos' ? '<span class="bad">no cumple</span>' : '<span class="mute">no exigido en sistema de muros/dual (E.060 21.4)</span>'}</p>
   <div class="scroll"><table><thead><tr><th>Combinación (más exigentes)</th><th class="n">Pu</th><th class="n">Mu2</th><th class="n">Mu3</th><th class="n">Ratio</th><th>Método</th></tr></thead><tbody>${peor.map((c) => `<tr><td>${esc(c.nombre)}</td><td class="n">${fx(c.P, 1)}</td><td class="n">${fx(Math.abs(c.M2))}</td><td class="n">${fx(Math.abs(c.M3))}</td><td class="n ${c.cumple ? '' : 'bad'}">${fx(c.ratio)}</td><td class="mute">${esc(c.metodo)}</td></tr>`).join('')}</tbody></table></div>
-  <h3 style="margin-top:12px">Editar</h3><div class="edit">${inp('b', 'b (cm)', r.b)}${inp('h', 'h (cm)', r.h)}${inp('n', 'N.º barras', r.n)}<label>Diámetro<select data-e="db">${DB_COL.map((d) => `<option value="${d}" ${d === r.db ? 'selected' : ''}>${getInfoVarilla(d).nombre}</option>`).join('')}</select></label>${inp('nr', 'Ramas ∥ h', r.nr)}${inp('nrb', 'Ramas ∥ b', r.nrb)}</div>${btns(r.ov)}`;
+  <h3 style="margin-top:12px">Editar</h3><div class="edit">${inp('b', 'b (cm)', r.b)}${inp('h', 'h (cm)', r.h)}${inp('n', 'N.º barras', r.n)}<label>Diámetro<select data-e="db">${DB_COL.map((d) => `<option value="${d}" ${d === r.db ? 'selected' : ''}>${getInfoVarilla(d).nombre}</option>`).join('')}</select></label>${inp('nr', 'Ramas ∥ h', r.nr)}${inp('nrb', 'Ramas ∥ b', r.nrb)}</div>${filasHTML(r)}${btns(r.ov)}`;
   figPM($('#fPM'), res.diagrama.diseno, res.combos_e060.map((c) => [Math.abs(c.M3), c.P, c.cumple]), 'Mu3 (t·m)');
-  const sb = $('#fSec'); const ds = () => { const W = sb.clientWidth, H = sb.clientHeight, k = Math.min((W - 30) / r.b, (H - 40) / r.h), x0 = (W - r.b * k) / 2, y0 = (H - r.h * k) / 2 - 8; const bars = barrasSeccion({ modo_armadura: 'uniforme', num_varillas: r.n, db_long: r.db }, r.b, r.h, S.cfg.rec, 0.95); const rc = (S.cfg.rec + 0.5) * k; sb.innerHTML = `<svg viewBox="0 0 ${W} ${H}"><rect x="${x0}" y="${y0}" width="${r.b * k}" height="${r.h * k}" fill="var(--conc)" stroke="var(--mute)"/><rect x="${x0 + rc}" y="${y0 + rc}" width="${r.b * k - 2 * rc}" height="${r.h * k - 2 * rc}" fill="none" stroke="var(--steel)" stroke-width="1.5" rx="3"/>${bars.map((b) => `<circle cx="${x0 + b.x * k}" cy="${y0 + b.y * k}" r="${Math.max(2.5, b.db / 2 * k)}" fill="var(--steel)"/>`).join('')}<text x="${W / 2}" y="${H - 8}" text-anchor="middle" style="font-size:11px">${r.b} × ${r.h} cm (h vertical)</text></svg>`; }; ds(); new ResizeObserver(ds).observe(sb);
+  const sb = $('#fSec'); const ds = () => { const W = sb.clientWidth, H = sb.clientHeight, k = Math.min((W - 30) / r.b, (H - 40) / r.h), x0 = (W - r.b * k) / 2, y0 = (H - r.h * k) / 2 - 8; const bars = barrasSeccion(r.filas && r.filas.length ? { modo_armadura: 'filas', filas: r.filas } : { modo_armadura: 'uniforme', num_varillas: r.n, db_long: r.db }, r.b, r.h, S.cfg.rec, 0.95); const rc = (S.cfg.rec + 0.5) * k; sb.innerHTML = `<svg viewBox="0 0 ${W} ${H}"><rect x="${x0}" y="${y0}" width="${r.b * k}" height="${r.h * k}" fill="var(--conc)" stroke="var(--mute)"/><rect x="${x0 + rc}" y="${y0 + rc}" width="${r.b * k - 2 * rc}" height="${r.h * k - 2 * rc}" fill="none" stroke="var(--steel)" stroke-width="1.5" rx="3"/>${bars.map((b) => `<circle cx="${x0 + b.x * k}" cy="${y0 + b.y * k}" r="${Math.max(2.5, b.db / 2 * k)}" fill="var(--steel)"/>`).join('')}<text x="${W / 2}" y="${H - 8}" text-anchor="middle" style="font-size:11px">${r.b} × ${r.h} cm (h vertical)</text></svg>`; }; ds(); new ResizeObserver(ds).observe(sb);
 }
 function figPM(box, curva, pts, xl) {
   const draw = () => {
@@ -4757,7 +4786,7 @@ const CAMPOS_C = [
   ['Proyecto', [['proj-nombre', 'Proyecto'], ['proj-lugar', 'Ubicación'], ['proj-cliente', 'Propietario'], ['proj-elemento', 'Elemento'], ['proj-autor', 'Diseñado por'], ['proj-fecha', 'Fecha'], ['proj-codigo', 'Código']]],
   ['Sección y materiales', [['col-b', 'b (cm)'], ['col-h', 'h (cm, resiste M3)'], ['col-hlibre', 'Altura libre hn (m)'], ['col-fc', "f'c (kg/cm²)"], ['col-fy', 'fy (kg/cm²)']]],
   ['Cargas de ETABS en el extremo (t, t·m; P compresión +)', [['etabs-cm-p', 'CM · P'], ['etabs-cm-m2', 'CM · M2'], ['etabs-cm-m3', 'CM · M3'], ['etabs-cv-p', 'CV · P'], ['etabs-cv-m2', 'CV · M2'], ['etabs-cv-m3', 'CV · M3'], ['etabs-sx-p', 'SX · P'], ['etabs-sx-m2', 'SX · M2'], ['etabs-sx-m3', 'SX · M3'], ['etabs-sy-p', 'SY · P'], ['etabs-sy-m2', 'SY · M2'], ['etabs-sy-m3', 'SY · M3']]],
-  ['Acero longitudinal', [['col-modo-armadura', 'Modo', [['uniforme', 'Uniforme'], ['combinado', 'Esquinas + caras']]], ['col-nvar', 'N.º de barras'], ['col-diam-var', 'Diámetro', DIAM_C], ['col-diam-esq', 'Esquinas', DIAM_C], ['col-nb', 'Barras por cara b'], ['col-diam-b', 'Diámetro cara b', DIAM_C], ['col-nh', 'Barras por cara h'], ['col-diam-h', 'Diámetro cara h', DIAM_C]]],
+  ['Acero longitudinal', [['col-modo-armadura', 'Modo', [['uniforme', 'Uniforme'], ['combinado', 'Esquinas + caras'], ['filas', 'Por filas (como en Excel)']]], ['col-nvar', 'N.º de barras'], ['col-diam-var', 'Diámetro', DIAM_C], ['col-diam-esq', 'Esquinas', DIAM_C], ['col-nb', 'Barras por cara b'], ['col-diam-b', 'Diámetro cara b', DIAM_C], ['col-nh', 'Barras por cara h'], ['col-diam-h', 'Diámetro cara h', DIAM_C], ...Array.from({ length: 8 }, (_, i) => [[`col-fy${i}`, `Fila ${i + 1} · y desde cara sup. (cm)`], [`col-fn${i}`, `Fila ${i + 1} · N° barras`], [`col-fd${i}`, `Fila ${i + 1} · diámetro`, DIAM_C]]).flat()]],
   ['Estribos y cortante', [['col-diam-est', 'Estribo', DIAM_C.slice(0, 3)], ['col-nramas', 'Ramas ∥ h'], ['col-nramas-b', 'Ramas ∥ b'], ['col-vu-fuente', 'Vu de diseño', [['capacidad', 'Por capacidad 2·Mpr/hn'], ['manual', 'Manual']]], ['col-vu', 'Vu manual (t)']]],
 ];
 function valoresColumna(r, extremo) {
@@ -4766,13 +4795,23 @@ function valoresColumna(r, extremo) {
     'col-b': String(r.b), 'col-h': String(r.h), 'col-hlibre': f(r.hl), 'col-fc': String(c.fc), 'col-fy': String(c.fy),
     'etabs-cm-p': f(e.CM.P), 'etabs-cm-m2': f(e.CM.M2), 'etabs-cm-m3': f(e.CM.M3), 'etabs-cv-p': f(e.CV.P), 'etabs-cv-m2': f(e.CV.M2), 'etabs-cv-m3': f(e.CV.M3),
     'etabs-sx-p': f(e.SX.P), 'etabs-sx-m2': f(e.SX.M2), 'etabs-sx-m3': f(e.SX.M3), 'etabs-sy-p': f(e.SY.P), 'etabs-sy-m2': f(e.SY.M2), 'etabs-sy-m3': f(e.SY.M3),
-    'col-modo-armadura': 'uniforme', 'col-nvar': String(r.n || 8), 'col-diam-var': String(r.db || 1.59), 'col-diam-esq': '1.91', 'col-nb': '2', 'col-diam-b': '1.59', 'col-nh': '0', 'col-diam-h': '1.59',
+    'col-modo-armadura': 'uniforme', 'col-nvar': String(r.n || 8), 'col-diam-var': String(r.db || 1.59), 'col-diam-esq': '1.91', 'col-nb': '2', 'col-diam-b': '1.59', 'col-nh': '0', 'col-diam-h': '1.59', ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [[`col-fy${i}`, ''], [`col-fn${i}`, ''], [`col-fd${i}`, '1.59']]).flat()),
     'col-diam-est': String(r.dbe || 0.95), 'col-nramas': String(r.nr || 2), 'col-nramas-b': String(r.nrb || 2), 'col-vu-fuente': r.vu ? 'manual' : 'capacidad', 'col-vu': String(+(r.vu || 0).toFixed(2)), _extremo: extremo };
 }
 function extremoRige(r) { const c = r.res?.combos_e060; if (!c?.length) return 'Inf'; const m = c.reduce((a, b) => (b.ratio > a.ratio ? b : a)); return /^Sup/.test(m.nombre) ? 'Sup' : 'Inf'; }
 function leerFormC() { const o = {}; $$('#cForm [id]').forEach((el) => { if (el.matches('input,select')) o[el.id] = el.value; }); o._extremo = $('#cExt')?.value || 'Inf'; return o; }
 function escribirFormC(v) { for (const [k, x] of Object.entries(v)) { const el = document.getElementById(k); if (el && el.matches('input,select')) el.value = x; } const ex = $('#cExt'); if (ex) ex.value = v._extremo; modoArmC(); }
-function modoArmC() { const comb = $('#col-modo-armadura')?.value === 'combinado'; $$('#cForm [data-arm]').forEach((l) => { l.hidden = (l.dataset.arm === 'c') !== comb; }); }
+function modoArmC() { const m = { uniforme: 'u', combinado: 'c', filas: 'f' }[$('#col-modo-armadura')?.value] || 'u'; $$('#cForm [data-arm]').forEach((l) => { l.hidden = l.dataset.arm !== m; }); }
+// filas de armado leídas del formulario (o de los valores guardados de una columna)
+function filasDeVals(v) { const F = []; for (let i = 0; i < 8; i++) { const n = Math.round(+v['col-fn' + i]); if (n > 0) F.push({ y: +v['col-fy' + i] || 0, n, db: +v['col-fd' + i] || 1.59 }); } return F.sort((a, b) => a.y - b.y); }
+// al pasar a «por filas», rellena las filas con el armado uniforme que había
+function prellenarFilas() {
+  const v = leerFormC(); if (filasDeVals(v).length) return;
+  const b = +v['col-b'], h = +v['col-h'], n = Math.max(4, Math.round(+v['col-nvar']) || 8), db = +v['col-diam-var'] || 1.59, dbe = +v['col-diam-est'] || 0.95;
+  const bars = barrasSeccion({ modo_armadura: 'uniforme', num_varillas: n, db_long: db }, b, h, S.cfg.rec, dbe), g = new Map();
+  bars.forEach((q) => { const k = +q.y.toFixed(1); g.set(k, (g.get(k) || 0) + 1); });
+  [...g.entries()].sort((a, c) => a[0] - c[0]).slice(0, 8).forEach(([y, c], i) => { $('#col-fy' + i).value = y; $('#col-fn' + i).value = c; $('#col-fd' + i).value = String(db); });
+}
 async function calcularC(key) {
   await CPRO.calcularColumna();
   const res = CPRO.res, r = S.R.columnas.find((x) => x.key === key); if (!res || !r) return;
@@ -4838,7 +4877,7 @@ function renderColumnasPro(soloEsqueleto) {
   if (!all.length) { sec.innerHTML = '<div class="card"><h2>Columnas</h2><p class="mute">No hay datos de columnas. Carga el Excel de ETABS con la tabla <b>Element Forces – Columns</b>, o usa el modelo de ejemplo.</p></div>'; VC.cIni = false; return; }
   const ps = pisos('columnas'); if (S.piso.columnas === undefined) S.piso.columnas = ps[0] || '';
   if (!VC.cIni || !$('#cForm', sec)) {
-    const campo = ([id, t, op]) => `<label ${['col-diam-esq', 'col-nb', 'col-diam-b', 'col-nh', 'col-diam-h'].includes(id) ? 'data-arm="c"' : ['col-nvar', 'col-diam-var'].includes(id) ? 'data-arm="u"' : ''}>${t}${op ? `<select id="${id}">${op.map(([a, b]) => `<option value="${a}">${b}</option>`).join('')}</select>` : `<input id="${id}" ${id.startsWith('proj') ? '' : 'inputmode="decimal"'}>`}</label>`;
+    const campo = ([id, t, op]) => `<label ${['col-diam-esq', 'col-nb', 'col-diam-b', 'col-nh', 'col-diam-h'].includes(id) ? 'data-arm="c"' : /^col-f[ynd]\d$/.test(id) ? 'data-arm="f"' : ['col-nvar', 'col-diam-var'].includes(id) ? 'data-arm="u"' : ''}>${t}${op ? `<select id="${id}">${op.map(([a, b]) => `<option value="${a}">${b}</option>`).join('')}</select>` : `<input id="${id}" ${id.startsWith('proj') ? '' : 'inputmode="decimal"'}>`}</label>`;
     sec.innerHTML = `<div class="kpi"><div class="kpi" id="cKpi" style="margin:0"></div><span class="sp"></span><label class="mute" style="font-size:12.5px">Piso <select id="cPiso"></select></label></div>
     <div class="mod"><div class="card plan"><div class="fig" id="cPlan" style="min-height:380px"></div><div class="legend"><span><i style="background:var(--ok)"></i>Cumple</span><span><i style="background:var(--bad)"></i>Revisar</span><span><i style="background:var(--sel)"></i>Seleccionada</span><span style="margin-left:auto">Toca una columna para cargar sus datos</span></div></div>
     <div class="card det" id="cSel"></div></div>
@@ -4858,7 +4897,7 @@ function renderColumnasPro(soloEsqueleto) {
     VC.cIni = true;
     const recalc = () => { clearTimeout(VC.t); VC.t = setTimeout(() => calcularC(S.sel.columnas), 150); };
     $('#cForm').addEventListener('input', (e) => { if (e.target.id === 'cExt') return; if (e.target.id === 'col-modo-armadura') modoArmC(); recalc(); });
-    $('#cForm').addEventListener('change', (e) => { if (e.target.id === 'cExt') { const r = S.R.columnas.find((x) => x.key === S.sel.columnas); const v = leerFormC(), n = valoresColumna(r, e.target.value); for (const k of Object.keys(n)) if (k.startsWith('etabs-')) v[k] = n[k]; v._extremo = e.target.value; escribirFormC(v); calcularC(r.key); } else if (e.target.tagName === 'SELECT') { if (e.target.id === 'col-modo-armadura') modoArmC(); recalc(); } });
+    $('#cForm').addEventListener('change', (e) => { if (e.target.id === 'cExt') { const r = S.R.columnas.find((x) => x.key === S.sel.columnas); const v = leerFormC(), n = valoresColumna(r, e.target.value); for (const k of Object.keys(n)) if (k.startsWith('etabs-')) v[k] = n[k]; v._extremo = e.target.value; escribirFormC(v); calcularC(r.key); } else if (e.target.tagName === 'SELECT') { if (e.target.id === 'col-modo-armadura') { modoArmC(); if (e.target.value === 'filas') prellenarFilas(); } recalc(); } });
     $$('#cViews [data-cv]', sec).forEach((b) => b.addEventListener('click', () => vistaC(b.dataset.cv)));
     $('#cPrint').onclick = () => { try { $('#iframe-memoria-modal').contentWindow.print(); } catch (e) { aviso('La impresión no está disponible en este visor; abre la app desde GitHub Pages o con iniciar.bat.'); } };
     $('#cPiso').addEventListener('change', (e) => { S.piso.columnas = e.target.value; const L = filtrados('columnas'); if (!L.some((r) => r.key === S.sel.columnas)) elegirColumna((L.find((r) => !r.ok) || L[0]).key); else renderColumnasPro(true); });
@@ -5919,7 +5958,8 @@ function planoVigas(story) {
 // ---------- CUADRO DE COLUMNAS ----------
 function datosColumna(r) {
   const cur = CPRO.res && S.sel.columnas === r.key ? CPRO.res : null, cd = S.cd && S.cd[r.key];
-  const inp = cur ? cur.input_data : { b: r.b, h: r.h, modo_armadura: 'uniforme', num_varillas: r.n, db_long: r.db };
+  const vf = cd && cd.vals && cd.vals['col-modo-armadura'] === 'filas' ? filasDeVals(cd.vals) : [];
+  const inp = cur ? cur.input_data : vf.length ? { b: r.b, h: r.h, modo_armadura: 'filas', filas: vf } : { b: r.b, h: r.h, modo_armadura: 'uniforme', num_varillas: r.n, db_long: r.db };
   const acero = (cur && cur.rotulo_acero) || (cd && cd.res && cd.res.rotulo_acero) || (r.res && r.res.rotulo_acero) || `${r.n} varillas`;
   const est = (cur && cur.estribos && cur.estribos.rotulo_estribos) || (r.res && r.res.estribos && r.res.estribos.rotulo_estribos) || '';
   return { inp, acero: String(acero), est: String(est), dbe: (cur && cur.estribos && cur.estribos.db_est_cm) || r.dbe || 0.95, b: inp.b, h: inp.h };
