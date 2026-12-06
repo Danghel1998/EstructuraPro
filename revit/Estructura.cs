@@ -40,6 +40,7 @@ namespace EstructuraProRevit
             try { raiz = JsonDocument.Parse(File.ReadAllText(f)).RootElement; }
             catch (Exception ex) { TaskDialog.Show("EstructuraPro", "No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
             var lista = raiz.GetProperty(columnas ? "columnas" : "vigas");
+            if (columnas) { zMinCol = double.MaxValue; zMaxCol = double.MinValue; foreach (var c0 in lista.EnumerateArray()) { zMinCol = Math.Min(zMinCol, N(c0, "z0")); zMaxCol = Math.Max(zMaxCol, N(c0, "z1")); } }
             int creados = 0, conjuntos = 0;
             using (var t = new Transaction(doc, "EstructuraPro · " + (columnas ? "columnas" : "vigas")))
             {
@@ -184,6 +185,20 @@ namespace EstructuraProRevit
             return n;
         }
 
+        // Estribo cerrado con ganchos de 135° (E.060 7.1: extensión 6db, mínimo 7.5 cm). pt(u,v) lleva coordenadas locales de la sección al modelo.
+        static IList<Curve> LazoGancho(Func<double, double, XYZ> pt, double ex, double ey, double dbe)
+        {
+            double L = Math.Max(6 * dbe, 0.075), c45 = L * Math.Sqrt(0.5), sep = 1.5 * dbe;
+            var p4 = (-ex, ey); var p1 = (-ex, -ey); var p2 = (ex, -ey); var p3 = (ex, ey); var q = (-ex + sep, ey);
+            var S = (p4.Item1 + c45, p4.Item2 - c45); var Tt = (q.Item1 + c45, q.Item2 - c45);
+            var pts = new[] { S, p4, p1, p2, p3, q, Tt };
+            var cs = new List<Curve>();
+            for (int i = 0; i + 1 < pts.Length; i++) cs.Add(Line.CreateBound(pt(pts[i].Item1, pts[i].Item2), pt(pts[i + 1].Item1, pts[i + 1].Item2)));
+            return cs;
+        }
+
+        static double zMinCol = double.MaxValue, zMaxCol = double.MinValue;
+
         static string IdBarra(double mm) => mm < 8.5 ? "8mm" : mm < 11 ? "3/8" : mm < 14 ? "1/2" : mm < 17.5 ? "5/8" : mm < 22 ? "3/4" : mm < 30 ? "1" : "1-3/8";
 
         static int ArmarColumna(Document doc, FamilyInstance fi, JsonElement e, List<string> log)
@@ -199,11 +214,18 @@ namespace EstructuraProRevit
                 {
                     double mm = N(v, "dbmm", 15.9); string id = IdBarra(mm);
                     if (!tipos.TryGetValue(id, out var bt)) { bt = Importador.Barra(doc, id, mm); tipos[id] = bt; }
-                    var p0 = new XYZ(M(cx + N(v, "dx")), M(cy + N(v, "dy")), M(z0 + rec));
-                    var p1 = new XYZ(p0.X, p0.Y, M(z1 - rec));
+                    double vx = N(v, "dx"), vy = N(v, "dy"), leg = 12 * mm / 1000.0;   // gancho a 90°: extensión 12db (E.060 7.1)
+                    bool alX = Math.Abs(vx) >= Math.Abs(vy);                              // el gancho se dobla hacia el centro de la sección
+                    double sg = alX ? (vx > 0 ? -1 : 1) : (vy > 0 ? -1 : 1);
+                    XYZ Q(double zz, double off) => new XYZ(M(cx + vx + (alX ? sg * off : 0)), M(cy + vy + (alX ? 0 : sg * off)), M(zz));
+                    var cv = new List<Curve>();
+                    bool gBase = Math.Abs(z0 - zMinCol) < 0.01, gTope = Math.Abs(z1 - zMaxCol) < 0.01;
+                    if (gBase) cv.Add(Line.CreateBound(Q(z0 + rec, leg), Q(z0 + rec, 0)));
+                    cv.Add(Line.CreateBound(Q(z0 + rec, 0), Q(z1 - rec, 0)));
+                    if (gTope) cv.Add(Line.CreateBound(Q(z1 - rec, 0), Q(z1 - rec, leg)));
                     try
                     {
-                        var rb = Barra(doc, fi, bt, new List<Curve> { Line.CreateBound(p0, p1) }, XYZ.BasisX, RebarStyle.Standard);
+                        var rb = Barra(doc, fi, bt, cv, alX ? XYZ.BasisY : XYZ.BasisX, RebarStyle.Standard);
                         if (rb != null) { rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":long"); n++; }
                     }
                     catch (Exception ex) { log.Add($"{T(e, "lab")} varilla: {ex.Message}"); break; }
@@ -217,13 +239,7 @@ namespace EstructuraProRevit
             while (z + sf <= H - lo + 1e-6) { z += sf; pos.Add(Math.Round(z, 3)); }
             foreach (var q in pos.ToList()) pos.Add(Math.Round(H - q, 3));   // simétrico arriba
             double exr = b / 2 - rec, eyr = h / 2 - rec;           // eje del estribo = cara menos recubrimiento
-            IList<Curve> Lazo(double zz)
-            {
-                double zA = M(z0 + zz);
-                var a = new XYZ(M(cx - exr), M(cy - eyr), zA); var bb = new XYZ(M(cx + exr), M(cy - eyr), zA);
-                var c = new XYZ(M(cx + exr), M(cy + eyr), zA); var d = new XYZ(M(cx - exr), M(cy + eyr), zA);
-                return new List<Curve> { Line.CreateBound(a, bb), Line.CreateBound(bb, c), Line.CreateBound(c, d), Line.CreateBound(d, a) };
-            }
+            IList<Curve> Lazo(double zz) => LazoGancho((u, w) => new XYZ(M(cx + u), M(cy + w), M(z0 + zz)), exr, eyr, dbe);
             n += Estribos(doc, fi, bte, pos.ToList(), Lazo, XYZ.BasisZ, marca, log);
             return n;
         }
@@ -253,7 +269,7 @@ namespace EstructuraProRevit
             void Recta(double s0, double s1, double t, double zz, double mm, int gancho0, int gancho1, string que)
             {
                 // gancho0/1: +1 hacia arriba, -1 hacia abajo, 0 sin gancho
-                double leg = Math.Max(0.15, 12 * mm / 1000.0), r = mm / 2000.0;
+                double leg = 12 * mm / 1000.0;   // E.060 7.1: gancho a 90° con extensión 12db
                 var c = new List<Curve>(); var a0 = P(s0, t, zz); var a1 = P(s1, t, zz);
                 if (gancho0 != 0) c.Add(Line.CreateBound(P(s0, t, zz + gancho0 * leg), a0));
                 c.Add(Line.CreateBound(a0, a1));
@@ -301,11 +317,8 @@ namespace EstructuraProRevit
             {
                 var pos = est.EnumerateArray().Select(v => sa + v.GetDouble()).ToList();
                 double tx = b / 2 - rec, za = z - rec, zb = z - h + rec;
-                IList<Curve> Lazo(double s)
-                {
-                    var a = P(s, -tx, zb); var bb = P(s, tx, zb); var c = P(s, tx, za); var dd = P(s, -tx, za);
-                    return new List<Curve> { Line.CreateBound(a, bb), Line.CreateBound(bb, c), Line.CreateBound(c, dd), Line.CreateBound(dd, a) };
-                }
+                double zc = (za + zb) / 2, ey2 = (za - zb) / 2;
+                IList<Curve> Lazo(double s) => LazoGancho((u, w) => P(s, u, zc + w), tx, ey2, dbe);
                 n += Estribos(doc, fi, Importador.Barra(doc, IdBarra(N(e, "dbeMm", 9.5)), N(e, "dbeMm", 9.5)), pos, Lazo, d, marca, log);
             }
             return n;
