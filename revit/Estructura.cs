@@ -47,10 +47,10 @@ namespace EstructuraProRevit
         {
             var doc = uidoc.Document; var log = new List<string>(); bool vc = nombre.StartsWith("vigas_cim");
             string f = App.ArchivoEnvio(nombre);
-            if (!File.Exists(f)) { TaskDialog.Show("EstructuraPro", $"Todavía no hay un envío de {(columnas ? "columnas" : vc ? "vigas de cimentación" : "vigas")}.\n\nEn EstructuraPro pulsa el botón «Enviar … a Revit» correspondiente.\nSe busca en:\n" + f); return Result.Cancelled; }
+            if (!File.Exists(f)) { Msg.Aviso($"Todavía no hay un envío de {(columnas ? "columnas" : vc ? "vigas de cimentación" : "vigas")}.\n\nEn EstructuraPro pulsa el botón «Enviar … a Revit» correspondiente.\nSe busca en:\n" + f); return Result.Cancelled; }
             JsonElement raiz;
             try { raiz = JsonDocument.Parse(File.ReadAllText(f)).RootElement; }
-            catch (Exception ex) { TaskDialog.Show("EstructuraPro", "No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
+            catch (Exception ex) { Msg.Aviso("No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
             var lista = raiz.GetProperty(columnas ? "columnas" : "vigas");
             anclajes = 0;
             if (columnas) { zMinCol = double.MaxValue; zMaxCol = double.MinValue; foreach (var c0 in lista.EnumerateArray()) { zMinCol = Math.Min(zMinCol, N(c0, "z0")); zMaxCol = Math.Max(zMaxCol, N(c0, "z1")); } }
@@ -65,7 +65,7 @@ namespace EstructuraProRevit
                 if (viejos.Count > 0) { doc.Delete(viejos); log.Add($"Reemplazados {viejos.Count} elementos del envío anterior."); }
 
                 var baseSym = Familia(doc, cat, columnas ? new[] { "column", "columna" } : new[] { "beam", "viga" }, log);
-                if (baseSym == null) { t.RollBack(); TaskDialog.Show("EstructuraPro", string.Join("\n", log) + "\n\nCarga una familia rectangular de hormigón (columna o viga) con parámetros b y h y vuelve a intentarlo."); return Result.Failed; }
+                if (baseSym == null) { t.RollBack(); Msg.Aviso(string.Join("\n", log) + "\n\nCarga una familia rectangular de hormigón (columna o viga) con parámetros b y h y vuelve a intentarlo."); return Result.Failed; }
                 if (!baseSym.IsActive) { baseSym.Activate(); doc.Regenerate(); }
                 var tipos = new Dictionary<string, FamilySymbol>();
                 int enviados = lista.GetArrayLength();
@@ -88,7 +88,7 @@ namespace EstructuraProRevit
                 }
                 t.Commit();
             }
-            TaskDialog.Show("EstructuraPro", $"Listo: {creados} {(columnas ? "columnas" : vc ? "vigas de cimentación" : "vigas")} y {conjuntos} conjuntos de acero.\n" +
+            Msg.Aviso($"Listo: {creados} {(columnas ? "columnas" : vc ? "vigas de cimentación" : "vigas")} y {conjuntos} conjuntos de acero.\n" +
                 (columnas ? $"Varillas ancladas hasta la parrilla de la zapata: {anclajes} (si dice 0, el complemento o el envío son antiguos).\n" : "") +
                 (columnas ? "Después pulsa «Vigas (último envío)»." : "") + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
             VistaAceros.Preparar(uidoc, false);
@@ -364,10 +364,10 @@ namespace EstructuraProRevit
         public static Result Ejecutar(UIDocument uidoc)
         {
             var doc = uidoc.Document; var log = new List<string>(); string f = App.ArchivoEnvio("losas.json");
-            if (!File.Exists(f)) { TaskDialog.Show("EstructuraPro", "Todavía no hay un envío de losas.\n\nEn EstructuraPro pulsa «Enviar losas a Revit».\nSe busca en:\n" + f); return Result.Cancelled; }
+            if (!File.Exists(f)) { Msg.Aviso("Todavía no hay un envío de losas.\n\nEn EstructuraPro pulsa «Enviar losas a Revit».\nSe busca en:\n" + f); return Result.Cancelled; }
             JsonElement lista;
             try { lista = JsonDocument.Parse(File.ReadAllText(f)).RootElement.GetProperty("losas"); }
-            catch (Exception ex) { TaskDialog.Show("EstructuraPro", "No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
+            catch (Exception ex) { Msg.Aviso("No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
             int pisos = 0, barras = 0;
             using (var t = new Transaction(doc, "EstructuraPro · losas"))
             {
@@ -379,7 +379,7 @@ namespace EstructuraProRevit
                         .Where(e => (e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? "").StartsWith("EPRO:LOSA")).Select(e => e.Id));
                 if (viejos.Count > 0) { doc.Delete(viejos); log.Add($"Reemplazados {viejos.Count} elementos de losas del envío anterior."); }
                 var baseTipo = new FilteredElementCollector(doc).OfClass(typeof(FloorType)).Cast<FloorType>().FirstOrDefault(x => !x.IsFoundationSlab);
-                if (baseTipo == null) { t.RollBack(); TaskDialog.Show("EstructuraPro", "El proyecto no tiene ningún tipo de losa (suelo). Crea uno y vuelve a intentarlo."); return Result.Failed; }
+                if (baseTipo == null) { t.RollBack(); Msg.Aviso("El proyecto no tiene ningún tipo de losa (suelo). Crea uno y vuelve a intentarlo."); return Result.Failed; }
                 foreach (var e in lista.EnumerateArray())
                 {
                     string st = e.TryGetProperty("story", out var sv) ? sv.GetString() : "";
@@ -406,7 +406,7 @@ namespace EstructuraProRevit
                 }
                 t.Commit();
             }
-            TaskDialog.Show("EstructuraPro", $"Listo: {pisos} losas y {barras} conjuntos de acero.\nAligerada = tope de 5 cm + viguetas de 10 cm cada 40 cm + ladrillos de 30x30. Las viguetas van en la dirección más corta; el acero negativo de apoyos no se modela." + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
+            Msg.Aviso($"Listo: {pisos} losas y {barras} conjuntos de acero.\nAligerada = tope de 5 cm + viguetas de 10 cm cada 40 cm + ladrillos de 30x30. Las viguetas van en la dirección más corta; el acero negativo de apoyos no se modela." + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
             return Result.Succeeded;
         }
 
@@ -568,10 +568,10 @@ namespace EstructuraProRevit
                     t.Commit();
                 }
                 uidoc.ActiveView = v;
-                if (avisar) TaskDialog.Show("EstructuraPro", "Vista «3D-Aceros» lista: hormigón translúcido y acero macizo.");
+                if (avisar) Msg.Aviso("Vista «3D-Aceros» lista: hormigón translúcido y acero macizo.");
                 return Result.Succeeded;
             }
-            catch (Exception ex) { if (avisar) TaskDialog.Show("EstructuraPro", "No se pudo preparar la vista 3D-Aceros:\n" + ex.Message); return Result.Failed; }
+            catch (Exception ex) { if (avisar) Msg.Aviso("No se pudo preparar la vista 3D-Aceros:\n" + ex.Message); return Result.Failed; }
         }
     }
 }

@@ -19,24 +19,29 @@ namespace EstructuraProRevit
         {
             const string tab = "EstructuraPro";
             try { app.CreateRibbonTab(tab); } catch { }
-            var panel = app.CreateRibbonPanel(tab, "Cimentación");
+            // paneles en el orden en que se construye: zapatas → vigas de cimentación → columnas → vigas → losas
+            var panel = app.CreateRibbonPanel(tab, "1 · Cimentación");
             string dll = typeof(App).Assembly.Location;
-            var b1 = new PushButtonData("epZapatas", "Zapatas\n(último envío)", dll, "EstructuraProRevit.CmdZapatas")
-            { ToolTip = "Crea las zapatas con su acero desde el último diseño enviado por EstructuraPro (botón «Enviar a Revit»)." };
-            var b2 = new PushButtonData("epZapatasArchivo", "Zapatas\ndesde archivo…", dll, "EstructuraProRevit.CmdZapatasArchivo")
-            { ToolTip = "Elige un archivo .json exportado por EstructuraPro." };
-            panel.AddItem(b1); panel.AddItem(b2);
-            var p2 = app.CreateRibbonPanel(tab, "Superestructura");
-            p2.AddItem(new PushButtonData("epColumnas", "Columnas\n(último envío)", dll, "EstructuraProRevit.CmdColumnas")
-            { ToolTip = "Crea las columnas con varillas y estribos desde el último envío de EstructuraPro." });
-            p2.AddItem(new PushButtonData("epVistaAceros", "Vista 3D\naceros", dll, "EstructuraProRevit.CmdVistaAceros")
-            { ToolTip = "Crea o actualiza la vista 3D-Aceros: hormigón translúcido y acero macizo y visible." });
-            p2.AddItem(new PushButtonData("epVigasCim", "Vigas de\ncimentación", dll, "EstructuraProRevit.CmdVigasCim")
+            panel.AddItem(new PushButtonData("epZapatas", "Zapatas y solado\n(último envío)", dll, "EstructuraProRevit.CmdZapatas")
+            { ToolTip = "Crea las zapatas con su parrilla y el solado de 10 cm desde el último diseño enviado por EstructuraPro." });
+            panel.AddItem(new PushButtonData("epZapatasArchivo", "Zapatas\ndesde archivo…", dll, "EstructuraProRevit.CmdZapatasArchivo")
+            { ToolTip = "Elige un archivo .json exportado por EstructuraPro." });
+            panel.AddItem(new PushButtonData("epVigasCim", "Vigas de\ncimentación", dll, "EstructuraProRevit.CmdVigasCim")
             { ToolTip = "Crea las vigas de cimentación (conexión entre zapatas) con su acero desde el último envío." });
-            p2.AddItem(new PushButtonData("epLosas", "Losas\n(último envío)", dll, "EstructuraProRevit.CmdLosas")
-            { ToolTip = "Crea las losas por piso con su acero principal y de temperatura desde el último envío." });
+            var p2 = app.CreateRibbonPanel(tab, "2 · Superestructura");
+            p2.AddItem(new PushButtonData("epColumnas", "Columnas\n(último envío)", dll, "EstructuraProRevit.CmdColumnas")
+            { ToolTip = "Crea las columnas con varillas ancladas a la zapata y estribos desde el último envío." });
             p2.AddItem(new PushButtonData("epVigas", "Vigas\n(último envío)", dll, "EstructuraProRevit.CmdVigas")
             { ToolTip = "Crea las vigas con acero corrido, bastones, lateral y estribos desde el último envío." });
+            p2.AddItem(new PushButtonData("epLosas", "Losas\n(último envío)", dll, "EstructuraProRevit.CmdLosas")
+            { ToolTip = "Crea las losas por piso (aligeradas con viguetas y ladrillos, o macizas) con su acero." });
+            var p3 = app.CreateRibbonPanel(tab, "3 · Vistas y todo");
+            p3.AddItem(new PushButtonData("epTodo", "Construir todo\nen orden", dll, "EstructuraProRevit.CmdTodo")
+            { ToolTip = "Zapatas → vigas de cimentación → columnas → vigas → losas → vistas, usando los últimos envíos." });
+            p3.AddItem(new PushButtonData("epVistaAceros", "Vista 3D\naceros", dll, "EstructuraProRevit.CmdVistaAceros")
+            { ToolTip = "Crea o actualiza la vista 3D-Aceros: hormigón translúcido y acero macizo y visible." });
+            p3.AddItem(new PushButtonData("epDetalles", "Detalles\nde nudo", dll, "EstructuraProRevit.CmdDetalles")
+            { ToolTip = "Una vista 3D por columna de la base: zapata, columna y vigas con su acero y etiquetas." });
             return Result.Succeeded;
         }
         public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
@@ -65,7 +70,7 @@ namespace EstructuraProRevit
             string f = App.ArchivoEnvio();
             if (!File.Exists(f))
             {
-                TaskDialog.Show("EstructuraPro", "Todavía no hay un envío.\n\nEn EstructuraPro (programa de escritorio) abre Zapatas y pulsa «Enviar a Revit».\nSe busca en:\n" + f);
+                Msg.Aviso("Todavía no hay un envío.\n\nEn EstructuraPro (programa de escritorio) abre Zapatas y pulsa «Enviar a Revit».\nSe busca en:\n" + f);
                 return Result.Cancelled;
             }
             return Importador.Zapatas(data.Application.ActiveUIDocument, f);
@@ -96,8 +101,8 @@ namespace EstructuraProRevit
             var doc = uidoc.Document; var log = new List<string>();
             JsonElement raiz;
             try { raiz = JsonDocument.Parse(File.ReadAllText(archivo)).RootElement; }
-            catch (Exception ex) { TaskDialog.Show("EstructuraPro", "No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
-            if (!raiz.TryGetProperty("zapatas", out var lista) || lista.GetArrayLength() == 0) { TaskDialog.Show("EstructuraPro", "El archivo no trae zapatas."); return Result.Cancelled; }
+            catch (Exception ex) { Msg.Aviso("No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
+            if (!raiz.TryGetProperty("zapatas", out var lista) || lista.GetArrayLength() == 0) { Msg.Aviso("El archivo no trae zapatas."); return Result.Cancelled; }
             double rec = D(raiz, "rec", 0.075), gancho = D(raiz, "gancho", 0.15), offTop = D(raiz, "nivelSuperior", 0);
 
             int creadas = 0, barras = 0;
@@ -116,10 +121,10 @@ namespace EstructuraProRevit
 
                 // 2. familia de zapata rectangular y nivel
                 var baseSym = FamiliaZapata(doc, log);
-                if (baseSym == null) { t.RollBack(); TaskDialog.Show("EstructuraPro", string.Join("\n", log) + "\n\nCarga una familia de zapata aislada rectangular (Insertar → Cargar familia → Cimentación estructural) y vuelve a intentarlo."); return Result.Failed; }
+                if (baseSym == null) { t.RollBack(); Msg.Aviso(string.Join("\n", log) + "\n\nCarga una familia de zapata aislada rectangular (Insertar → Cargar familia → Cimentación estructural) y vuelve a intentarlo."); return Result.Failed; }
                 if (!baseSym.IsActive) { baseSym.Activate(); doc.Regenerate(); }
                 var nivel = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.Elevation).FirstOrDefault();
-                if (nivel == null) { t.RollBack(); TaskDialog.Show("EstructuraPro", "El modelo no tiene niveles."); return Result.Failed; }
+                if (nivel == null) { t.RollBack(); Msg.Aviso("El modelo no tiene niveles."); return Result.Failed; }
 
                 // 3. tipos (uno por tipo del cuadro) y zapatas
                 var tipos = new Dictionary<string, FamilySymbol>();
@@ -152,7 +157,7 @@ namespace EstructuraProRevit
                 try { CuadroZapatas(doc); } catch (Exception ex) { log.Add("Cuadro de zapatas: " + ex.Message); }
                 t.Commit();
             }
-            TaskDialog.Show("EstructuraPro", $"Listo: {creadas} zapatas y {barras} conjuntos de barras en el nivel más bajo.\n" +
+            Msg.Aviso($"Listo: {creadas} zapatas y {barras} conjuntos de barras en el nivel más bajo.\n" +
                 "Cada zapata lleva su tipo (Z-1, Z-2…) y su parrilla inferior; el «Cuadro de zapatas» quedó en Tablas de planificación." +
                 (log.Count > 0 ? "\n\n" + string.Join("\n", log.Take(15)) : ""));
             return Result.Succeeded;
