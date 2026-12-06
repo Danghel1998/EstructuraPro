@@ -5248,9 +5248,16 @@ function geoAcero() {
   try {
     for (const L of revitLosas()?.losas || []) {
       const ins = (L.bViga ?? 0.25) / 2, dirY = L.dir === 'y', h = L.h, z = L.z, key = 'LOSA:' + L.story;
-      const rects = (L.panos || []).length ? L.panos.map((q) => ({ x0: q.x0 + ins, x1: q.x1 - ins, y0: q.y0 + ins, y1: q.y1 - ins, c: [q.cx0, q.cx1, q.cy0, q.cy1] })) : [{ x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, c: [0, 0, 0, 0] }];
+      const rects = piezasLosa(L);
       const A = (a, c, zz) => (dirY ? [c, a, zz] : [a, c, zz]), mm = L.inf?.dbmm || 12.7, filas = Math.max(1, L.inf?.n || 1);
       for (const r of rects) {
+        if (r.poly) {   // pieza irregular: acero inferior en viguetas / malla y temperatura recortados al contorno
+          const oi = O(key, 'los', L.story, mm), ot = O(key, 'los', L.story, L.temp?.dbmm || 6.4), cmin = Math.min(...r.poly.map((p) => (dirY ? p[0] : p[1]))), cmax = Math.max(...r.poly.map((p) => (dirY ? p[0] : p[1])));
+          const sepI = L.aligerada ? 0.40 : Math.max(L.inf?.sep || 0.4, 0.1), zb = z - h + 0.03 + mm / 2000, zt = L.aligerada ? z - 0.025 : z - 0.03 - (L.temp?.dbmm || 6.4) / 2000;
+          if (L.inf) for (let c = cmin + (L.aligerada ? 0.2 : sepI / 2); c <= cmax - (L.aligerada ? 0.15 : 0) + 1e-6; c += sepI) for (const [s, e] of intervalosPol(r.poly, dirY, c)) if (e - s > 0.4) segA(oi.p, A(s + 0.03 + 0.12, c, zb), A(e - 0.03 - 0.12, c, zb));
+          if (L.temp) { const sep = Math.max(L.temp.sep || 0.25, 0.1), amin = Math.min(...r.poly.map((p) => (dirY ? p[1] : p[0]))), amax = Math.max(...r.poly.map((p) => (dirY ? p[1] : p[0]))); for (let a = amin + sep / 2; a < amax; a += sep) { const xs = []; const P = r.poly; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], pa = (dirY ? p[1] : p[0]) - a + 1e-7, qa = (dirY ? q[1] : q[0]) - a + 1e-7; if ((pa >= 0) !== (qa >= 0)) { const t = pa / (pa - qa), pc = dirY ? p[0] : p[1], qc = dirY ? q[0] : q[1]; xs.push(pc + (qc - pc) * t); } } xs.sort((u, v) => u - v); for (let i = 0; i + 1 < xs.length; i += 2) segA(ot.p, A(a, xs[i], zt), A(a, xs[i + 1], zt)); } }
+          continue;
+        }
         const c0 = dirY ? r.x0 : r.y0, c1 = dirY ? r.x1 : r.y1, a0 = (dirY ? r.y0 : r.x0) + 0.15, a1 = (dirY ? r.y1 : r.x1) - 0.15;
         if (c1 - c0 < 0.3 || a1 - a0 < 0.3) continue;
         const oi = O(key, 'los', L.story, mm), ot = O(key, 'los', L.story, L.temp?.dbmm || 6.4);
@@ -5275,6 +5282,59 @@ function geoAcero() {
   return [...out.values()];
 }
 // ---- losa aligerada en 3D como en las láminas: viguetas, ladrillo de techo 30×30, losa de 5 cm, acero ----
+// ---- geometría irregular: recorte del contorno real de las losas de ETABS contra los paños ----
+function recRect(P, x0, x1, y0, y1) {
+  const lados = [[(p) => p[0] - x0, 1], [(p) => x1 - p[0], 1], [(p) => p[1] - y0, 1], [(p) => y1 - p[1], 1]];
+  for (const [f] of lados) {
+    const o = []; if (!P.length) break;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length], fa = f(a), fb = f(b);
+      if (fa >= 0) o.push(a);
+      if ((fa >= 0) !== (fb >= 0)) { const t = fa / (fa - fb); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    P = o;
+  }
+  return P;
+}
+function areaPol(P) { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s) / 2; }
+function intervalosPol(P, dirY, c) {   // intervalos a lo largo del eje de viguetas en la línea c
+  const xs = [], e = 1e-7;
+  for (let i = 0; i < P.length; i++) {
+    const a = P[i], b = P[(i + 1) % P.length], ca = (dirY ? a[0] : a[1]) - c + e, cb = (dirY ? b[0] : b[1]) - c + e;
+    if ((ca >= 0) !== (cb >= 0)) { const t = ca / (ca - cb), pa = dirY ? a[1] : a[0], pb = dirY ? b[1] : b[0]; xs.push(pa + (pb - pa) * t); }
+  }
+  xs.sort((p, q) => p - q); const o = []; for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 1e-4) o.push([xs[i], xs[i + 1]]);
+  return o;
+}
+// paños de una losa (rectangulares) más las piezas irregulares donde el contorno de ETABS no coincide con la cuadrícula de vigas
+function piezasLosa(L) {
+  const ins = (L.bViga ?? 0.25) / 2, panos = L.panos || [];
+  const rect = (q) => ({ x0: q.x0 + ins, x1: q.x1 - ins, y0: q.y0 + ins, y1: q.y1 - ins, c: [q.cx0, q.cx1, q.cy0, q.cy1] });
+  let pols = []; try { pols = (MD.data || []).filter((e) => e.t === 'los' && e.st === L.story && e.P && e.P.length >= 3).map((e) => e.P.map((p) => [p.x, p.y])); } catch (e) { /* sin contornos */ }
+  if (!panos.length) return [{ x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, c: [0, 0, 0, 0] }];
+  if (!pols.length) return panos.map(rect);
+  const unic = (a) => { const o = []; for (const v of a.sort((p, q) => p - q)) if (!o.length || v - o[o.length - 1] > 0.05) o.push(v); return o; };
+  const xs = [], ys = []; for (const q of panos) { xs.push(q.x0, q.x1); ys.push(q.y0, q.y1); }
+  for (const P of pols) for (const p of P) { if (p[0] < Math.min(...xs) - 0.05 || p[0] > Math.max(...xs) + 0.05) xs.push(p[0]); if (p[1] < Math.min(...ys) - 0.05 || p[1] > Math.max(...ys) + 0.05) ys.push(p[1]); }
+  const X = unic(xs), Y = unic(ys), out = [], mismo = (a, b) => Math.abs(a - b) < 0.06;
+  const cub = (x0, x1, y0, y1) => { let ar = 0; const pz = []; for (const P of pols) { const r = recRect(P, x0, x1, y0, y1); if (r.length >= 3) { ar += areaPol(r); pz.push(r); } } return { ar, pz }; };
+  const usados = new Set();
+  const pieza = (x0, x1, y0, y1, pz) => { for (const r of pz) { const q = recRect(r, x0 + ins, x1 - ins, y0 + ins, y1 - ins); if (q.length >= 3 && areaPol(q) > 0.3) { const px = q.map((p) => p[0]), py = q.map((p) => p[1]); out.push({ x0: Math.min(...px), x1: Math.max(...px), y0: Math.min(...py), y1: Math.max(...py), c: [0, 0, 0, 0], poly: q }); } } };
+  for (const q of panos) {
+    const k = cub(q.x0, q.x1, q.y0, q.y1), cel = (q.x1 - q.x0) * (q.y1 - q.y0);
+    if (k.ar >= 0.97 * cel) out.push(rect(q)); else if (k.ar > 0.3) pieza(q.x0, q.x1, q.y0, q.y1, k.pz);
+    usados.add(Math.round(q.x0 * 20) + ',' + Math.round(q.y0 * 20));
+  }
+  const vac = L.panos.vac || [];
+  for (let j = 0; j + 1 < Y.length; j++) for (let i = 0; i + 1 < X.length; i++) {
+    if (panos.some((q) => mismo(q.x0, X[i]) && mismo(q.x1, X[i + 1]) && mismo(q.y0, Y[j]) && mismo(q.y1, Y[j + 1]))) continue;
+    if (vac.some((v) => mismo(v.x0, X[i]) && mismo(v.x1, X[i + 1]) && mismo(v.y0, Y[j]) && mismo(v.y1, Y[j + 1]))) continue;
+    // la celda puede estar dentro de un paño más grande: se omite
+    const xm = (X[i] + X[i + 1]) / 2, ym = (Y[j] + Y[j + 1]) / 2; if (panos.some((q) => q.x0 < xm && xm < q.x1 && q.y0 < ym && ym < q.y1)) continue;
+    const k = cub(X[i], X[i + 1], Y[j], Y[j + 1]); if (k.ar >= 1.0) pieza(X[i], X[i + 1], Y[j], Y[j + 1], k.pz);
+  }
+  return out;
+}
 function construirLosasDet() {
   if (MD.losaG) { MD.grupo.remove(MD.losaG); MD.losaG.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); MD.losaG = null; }
   MD.losaDet = false;
@@ -5294,11 +5354,32 @@ function construirLosasDet() {
   for (const L of LS) {
     if (!L.aligerada) continue;
     const ins = (L.bViga ?? 0.25) / 2, dirY = L.dir === 'y', h = L.h, z = L.z, hr = h - 0.05, bw = 0.10, paso = 0.40, ladr = 0.30;
-    const rects = (L.panos || []).length ? L.panos.map((q) => ({ x0: q.x0 + ins, x1: q.x1 - ins, y0: q.y0 + ins, y1: q.y1 - ins })) : [{ x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1 }];
+    const rects = piezasLosa(L);
     const g = new THREE.Group(); g.userData.st = L.story; const vig = [], lad = [], mac = [], top = [];
     // caja: a = eje de las viguetas (0 = x, 1 = y); a0..a1 a lo largo, c0..c1 a lo ancho
     const caja = (dy, a0, a1, c0, c1, zb, zt) => { const A = (a0 + a1) / 2, C = (c0 + c1) / 2, la = a1 - a0, lc = c1 - c0; return dy ? { cx: C, cy: A, cz: (zb + zt) / 2, sx: lc, sy: la, sz: zt - zb } : { cx: A, cy: C, cz: (zb + zt) / 2, sx: la, sy: lc, sz: zt - zb }; };
     for (const r of rects) {
+      if (r.poly) {   // pieza irregular: viguetas y ladrillos recortados al contorno
+        const pa = (p) => (dirY ? p[1] : p[0]), pc = (p) => (dirY ? p[0] : p[1]);
+        const cmin = Math.min(...r.poly.map(pc)), cmax = Math.max(...r.poly.map(pc)); if (cmax - cmin < 0.3) continue;
+        const tri = THREE.ShapeUtils.triangulateShape(r.poly.map((p) => new THREE.Vector2(p[0], p[1])), []), pos = [];
+        for (const t of tri) for (const k of t) pos.push(r.poly[k][0], z, -r.poly[k][1]);
+        if (pos.length) { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.computeVertexNormals(); const mm = new THREE.Mesh(gg, mTop); g.add(mm); }
+        const lp = []; for (let i = 0; i < r.poly.length; i++) { const a = r.poly[i], b = r.poly[(i + 1) % r.poly.length]; lp.push(a[0], z, -a[1], b[0], z, -b[1], a[0], z - h, -a[1], b[0], z - h, -b[1]); }
+        const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); g.add(new THREE.LineSegments(lg, mOut));
+        const franja = (cA, cB, zb, zt) => { for (const [s, e] of intervalosPol(r.poly, dirY, (cA + cB) / 2)) if (e - s > 0.02) mac.push(caja(dirY, s, e, cA, cB, zb, zt)); };
+        franja(cmin, Math.min(cmin + 0.15, cmax), z - h, z - 0.05); franja(Math.max(cmax - 0.15, cmin), cmax, z - h, z - 0.05);
+        const cs = []; for (let c = cmin + 0.15 + bw / 2; c <= cmax - 0.15 + 1e-6; c += paso) cs.push(c);
+        for (const c of cs) for (const [s, e] of intervalosPol(r.poly, dirY, c)) {
+          const a0 = s + 0.15, a1 = e - 0.15; mac.push(caja(dirY, s, Math.min(a0, e), c - bw / 2, c + bw / 2, z - h, z - 0.05), caja(dirY, Math.max(a1, s), e, c - bw / 2, c + bw / 2, z - h, z - 0.05));
+          if (a1 - a0 > 0.05) vig.push(caja(dirY, a0, a1, c - bw / 2, c + bw / 2, z - h, z - 0.05));
+        }
+        for (let i = 0; i + 1 < cs.length; i++) {
+          const cl = cs[i] + bw / 2, cr = cs[i + 1] - bw / 2; if (cr - cl < 0.05) continue;
+          for (const [s, e] of intervalosPol(r.poly, dirY, (cl + cr) / 2)) { const a0 = s + 0.15, a1 = e - 0.15; for (let a = a0; a < a1 - 1e-6; a += ladr) lad.push(caja(dirY, a, Math.min(a + ladr, a1), cl, cr, z - h, z - 0.05)); }
+        }
+        continue;
+      }
       const c0 = dirY ? r.x0 : r.y0, c1 = dirY ? r.x1 : r.y1, A0 = dirY ? r.y0 : r.x0, A1 = dirY ? r.y1 : r.x1, a0 = A0 + 0.15, a1 = A1 - 0.15;
       if (c1 - c0 < 0.3 || a1 - a0 < 0.3) continue;
       top.push(caja(dirY, A0, A1, c0, c1, z - 0.05, z));
@@ -6006,7 +6087,9 @@ function revitLosas() {
       cel.push({ n: 'P' + k, i, j, x0: X[i], x1: X[i + 1], y0: Y[j], y1: Y[j + 1] });
     }
     const hay = (i, j) => cel.some((c) => c.i === i && c.j === j && !vacios.has(c.n));
-    return cel.filter((c) => !vacios.has(c.n)).map((c) => ({ n: c.n, x0: r3(c.x0), x1: r3(c.x1), y0: r3(c.y0), y1: r3(c.y1), cx0: hay(c.i - 1, c.j), cx1: hay(c.i + 1, c.j), cy0: hay(c.i, c.j - 1), cy1: hay(c.i, c.j + 1) }));
+    const pn = cel.filter((c) => !vacios.has(c.n)).map((c) => ({ n: c.n, x0: r3(c.x0), x1: r3(c.x1), y0: r3(c.y0), y1: r3(c.y1), cx0: hay(c.i - 1, c.j), cx1: hay(c.i + 1, c.j), cy0: hay(c.i, c.j - 1), cy1: hay(c.i, c.j + 1) }));
+    Object.defineProperty(pn, 'vac', { value: cel.filter((c) => vacios.has(c.n)).map((c) => ({ x0: c.x0, x1: c.x1, y0: c.y0, y1: c.y1 })), enumerable: false });
+    return pn;
   };
   const bViga = (() => { const v = (S.R.vigas || []).find((q) => q.D && q.D.b); return v ? v.D.b / 100 : 0.25; })();
   const out = Object.entries(pisos).filter(([, p]) => p.x1 > p.x0 && p.y1 > p.y0).map(([st, p]) => ({
