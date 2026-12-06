@@ -3717,6 +3717,7 @@ function disZapata(z, ov) {
 }
 // Zapata excéntrica (medianera / esquinera) unida por vigas de cimentación (viga rígida)
 const SERV = [['CM+CV', 1, 1, 0, 0, 0], ['CM+CV+SX', 1, 1, 1, 0, 1], ['CM+CV−SX', 1, 1, -1, 0, 1], ['CM+CV+SY', 1, 1, 0, 1, 1], ['CM+CV−SY', 1, 1, 0, -1, 1]];
+const dLind = (c) => Math.max(c / 2, +S.cfg.lindD || 0);   // distancia del eje de la columna al lindero (por defecto al ras de la cara de la columna)
 function disZapExc(z, dirs, ov) {
   const cfg = S.cfg, q = cfg.qadm * 10, qs = q * cfg.fsis, fz = cfg.fz, cx = ov.cx || z.cx, cy = ov.cy || z.cy, kx = cfg.cruzados ? 0 : 1;
   const isX = dirs.some((d) => d.d === 'x'), isY = dirs.some((d) => d.d === 'y'), esq = isX && isY;
@@ -3726,7 +3727,7 @@ function disZapExc(z, dirs, ov) {
   const comp = { x: 'my', y: 'mx' };
   const evalR = (L, B, a) => {
     const c = caso(a); let R = c.P; const sh = [];
-    for (const d of dirs) { const e = d.d === 'x' ? L / 2 - cx / 2 : B / 2 - cy / 2, dR = (c.P * e + c.M(comp[d.d])) / Math.max(0.3, d.S - e); R += dR; sh.push({ e, dR, Mt: c.P * e + c.M(comp[d.d]), Mb: c.M(comp[d.d]) }); }
+    for (const d of dirs) { const e = d.d === 'x' ? L / 2 - dLind(cx) : B / 2 - dLind(cy), dR = (c.P * e + c.M(comp[d.d])) / Math.max(0.3, d.S - e); R += dR; sh.push({ e, dR, Mt: c.P * e + c.M(comp[d.d]), Mb: c.M(comp[d.d]) }); }
     const mL = !isX ? c.M('my') : 0, mB = !isY ? c.M('mx') : 0; // momento no tomado por vigas
     return { c, R, sh, mL, mB };
   };
@@ -3736,6 +3737,7 @@ function disZapExc(z, dirs, ov) {
   if (esq) { L = B = Math.max(r05(Math.sqrt(A0)), cx + 0.3, cy + 0.3); }
   else if (isX) { L = Math.max(r05(Math.sqrt(A0 / 2)), cx + 0.2); B = Math.max(r05(2 * L), cy + 0.4); }
   else { B = Math.max(r05(Math.sqrt(A0 / 2)), cy + 0.2); L = Math.max(r05(2 * B), cx + 0.4); }
+  if (isX) L = Math.max(L, dLind(cx) + cx / 2 + 0.2); if (isY) B = Math.max(B, dLind(cy) + cy / 2 + 0.2);
   L = +L.toFixed(2); B = +B.toFixed(2);
   if (ov.L) L = ov.L; if (ov.B) B = ov.B;
   let envS;
@@ -3767,7 +3769,7 @@ function disZapExc(z, dirs, ov) {
   const sgX = dirs.find((d) => d.d === 'x')?.sg || 0, sgY = dirs.find((d) => d.d === 'y')?.sg || 0;
   const okS = envS.rows.every((r) => r.pass);
   return { ...z, cx, cy, L, B, serv: envS, ult: envU, su, c, fL, fB, db: cfg.dbZap, PuMax, phiPn, okS, ok: okS && c.ok && PuMax <= phiPn, ov: !!(ov.L || ov.h || ov.cx), hay, dirs, straps,
-    tipo: esq ? 'Esquinera' : isX ? 'Medianera (lindero en X)' : 'Medianera (lindero en Y)', ox: sgX * (L / 2 - cx / 2), oy: sgY * (B / 2 - cy / 2) };
+    tipo: esq ? 'Esquinera' : isX ? 'Medianera (lindero en X)' : 'Medianera (lindero en Y)', ox: sgX * (L / 2 - dLind(cx)), oy: sgY * (B / 2 - dLind(cy)) };
 }
 // cuantía editada por el usuario (cantidad y diámetro de barras, separación de estribos) sobre el diseño automático
 function cuantiaVC(v, ov) {
@@ -4012,6 +4014,8 @@ function renderMod(id) {
     <div class="card det" id="det"></div></div>
     <div class="card list scroll">${tablaMod(id, L)}</div>`;
   $$('[data-lind]', sec).forEach((c) => c.addEventListener('change', () => { S.cfg.lind = $$('[data-lind]', sec).filter((x) => x.checked).map((x) => x.dataset.lind).join(','); guardar(); recalcCim(); renderMod(id); navHTML(); }));
+  $$('[data-lindall]', sec).forEach((b) => b.addEventListener('click', () => { S.cfg.lind = b.dataset.lindall; guardar(); recalcCim(); renderMod(id); navHTML(); }));
+  $('#lindD', sec)?.addEventListener('change', (e) => { const v = num(e.target.value); S.cfg.lindD = v > 0 ? v : 0; guardar(); recalcCim(); renderMod(id); navHTML(); });
   $('#selPiso')?.addEventListener('change', (e) => { S.piso[id] = e.target.value; renderMod(id); });
   $$('tbody tr[data-k]', sec).forEach((tr) => tr.addEventListener('click', () => { S.sel[id] = tr.dataset.k; renderMod(id); $('#det').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }));
   dibujarPlanta(id, L); renderDet(id);
@@ -4035,7 +4039,7 @@ function lindHTML() {
   const ps = S.R.zapatas.filter((z) => z.p).map((z) => z.p); if (!ps.length) return '';
   const ux = [...new Set(ps.map((p) => +p.x.toFixed(2)))].length, uy = [...new Set(ps.map((p) => +p.y.toFixed(2)))].length, on = new Set(String(S.cfg.lind || '').split(','));
   const op = [['x0', 'Eje 1 (X mín)'], ['x1', `Eje ${ux} (X máx)`], ['y0', 'Eje A (Y mín)'], ['y1', `Eje ${String.fromCharCode(64 + uy)} (Y máx)`]];
-  return `<div class="card lind"><b>Linderos de propiedad</b><span class="mute">Las zapatas de estos ejes van al ras del lindero y una viga de cimentación toma la excentricidad (viga rígida).</span><div>${op.map(([k, t]) => `<label><input type="checkbox" data-lind="${k}" ${on.has(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div></div>`;
+  return `<div class="card lind"><b>Linderos de propiedad</b><span class="mute">Marca los ejes exteriores donde hay límite de propiedad: la zapata se corre hacia adentro hasta quedar al ras del lindero y una viga de cimentación toma la excentricidad (viga rígida).</span><div>${op.map(([k, t]) => `<label><input type="checkbox" data-lind="${k}" ${on.has(k) ? 'checked' : ''}> ${t}</label>`).join('')}<button class="btn sm" data-lindall="x0,x1,y0,y1">Todos los ejes exteriores</button><button class="btn sm" data-lindall="">Ninguno</button><label>Lindero a <input id="lindD" inputmode="decimal" style="width:64px" value="${+S.cfg.lindD > 0 ? S.cfg.lindD : ''}" placeholder="cara col."> m del eje</label></div></div>`;
 }
 const solBtn = (k) => `<button class="pill bad solb" data-sol="${esc(k)}" title="Ver soluciones">Revisar ▸</button>`;
 const armPos = (D, i) => D.barras[i].filter((g) => g.n > 0).map(txtG).join('+') || '—';
@@ -4080,6 +4084,17 @@ function dibujarPlanta(id, L, box = $('#planFig')) {
     if (id === 'columnas') items.forEach(({ r, p }) => { const w = Math.max(10, r.b / 100 * sc), h = Math.max(10, r.h / 100 * sc); s += `<g data-k="${esc(r.key)}" style="cursor:pointer"><rect x="${X(p.x) - w / 2}" y="${Y(p.y) - h / 2}" width="${w}" height="${h}" fill="${col(r)}" rx="2"/>${W > 520 ? `<text x="${X(p.x) + w / 2 + 4}" y="${Y(p.y) - h / 2 - 3}">${esc(r.lab)}</text>` : ''}</g>`; });
     const vcs = (hi) => S.R.vcim.forEach((v) => { const a = pt(v.fromKey), b = pt(v.toKey); if (!a || !b) return; const sel = hi && v.key === S.sel.vcim; s += `<g data-k="${esc(v.key)}" style="cursor:pointer"><line x1="${X(a.x)}" y1="${Y(a.y)}" x2="${X(b.x)}" y2="${Y(b.y)}" stroke="transparent" stroke-width="18"/><line x1="${X(a.x)}" y1="${Y(a.y)}" x2="${X(b.x)}" y2="${Y(b.y)}" stroke="${hi ? (sel ? 'var(--sel)' : v.ok ? 'var(--ok)' : 'var(--bad)') : 'var(--mute)'}" stroke-width="${hi ? Math.max(5, v.b * sc) : 3}" opacity="${hi ? 1 : 0.55}"/>${hi && W > 520 ? `<text x="${(X(a.x) + X(b.x)) / 2}" y="${(Y(a.y) + Y(b.y)) / 2 - 8}" text-anchor="middle">${esc(v.lab.replace('VC ', ''))}</text>` : ''}</g>`; });
     if (id === 'vcim') { zaps.forEach((z) => { const p = pt(z.key); s += `<rect x="${X(p.x + z.ox - z.L / 2)}" y="${Y(p.y + z.oy + z.B / 2)}" width="${z.L * sc}" height="${z.B * sc}" fill="var(--conc)" stroke="var(--mute)"/><rect x="${X(p.x) - z.cx * sc / 2}" y="${Y(p.y) - z.cy * sc / 2}" width="${z.cx * sc}" height="${z.cy * sc}" fill="var(--ink)"/>`; }); vcs(true); }
+    if (id === 'zapatas' || id === 'vcim') { // líneas de lindero de propiedad
+      const on = new Set(String(S.cfg.lind || '').split(',').filter(Boolean)), cs = S.R.zapatas.filter((z) => pt(z.key)), P = cs.map((z) => pt(z.key));
+      if (P.length && on.size) {
+        const mx0 = Math.min(...P.map((p) => p.x)), mx1 = Math.max(...P.map((p) => p.x)), my0 = Math.min(...P.map((p) => p.y)), my1 = Math.max(...P.map((p) => p.y)), cxm = Math.max(...cs.map((z) => z.cx)) / 2, cym = Math.max(...cs.map((z) => z.cy)) / 2;
+        const dx = Math.max(cxm, +S.cfg.lindD || 0), dy = Math.max(cym, +S.cfg.lindD || 0), lx0 = X(mx0 - dx), lx1 = X(mx1 + dx), ly0 = Y(my0 - dy), ly1 = Y(my1 + dy), st = 'stroke="var(--bad)" stroke-width="2.5" stroke-dasharray="10 5"';
+        if (on.has('x0')) s += `<line x1="${lx0}" y1="${ly1 - 14}" x2="${lx0}" y2="${ly0 + 14}" ${st}/><text x="${lx0 - 5}" y="${(ly0 + ly1) / 2}" font-size="11" fill="var(--bad)" text-anchor="middle" transform="rotate(-90 ${lx0 - 5} ${(ly0 + ly1) / 2})">LINDERO</text>`;
+        if (on.has('x1')) s += `<line x1="${lx1}" y1="${ly1 - 14}" x2="${lx1}" y2="${ly0 + 14}" ${st}/><text x="${lx1 + 12}" y="${(ly0 + ly1) / 2}" font-size="11" fill="var(--bad)" text-anchor="middle" transform="rotate(90 ${lx1 + 12} ${(ly0 + ly1) / 2})">LINDERO</text>`;
+        if (on.has('y0')) s += `<line x1="${lx0 - 14}" y1="${ly0}" x2="${lx1 + 14}" y2="${ly0}" ${st}/><text x="${(lx0 + lx1) / 2}" y="${ly0 + 14}" font-size="11" fill="var(--bad)" text-anchor="middle">LINDERO</text>`;
+        if (on.has('y1')) s += `<line x1="${lx0 - 14}" y1="${ly1}" x2="${lx1 + 14}" y2="${ly1}" ${st}/><text x="${(lx0 + lx1) / 2}" y="${ly1 - 6}" font-size="11" fill="var(--bad)" text-anchor="middle">LINDERO</text>`;
+      }
+    }
     if (id === 'zapatas') vcs(false);
     if (id === 'zapatas') items.forEach(({ r, p }) => { const w = r.L * sc, h = r.B * sc; s += `<g data-k="${esc(r.key)}" style="cursor:pointer"><rect x="${X(p.x + r.ox) - w / 2}" y="${Y(p.y + r.oy) - h / 2}" width="${w}" height="${h}" fill="color-mix(in srgb,${col(r)} 18%,transparent)" stroke="${col(r)}" stroke-width="${r.key === S.sel[id] ? 3 : 1.5}"/><rect x="${X(p.x) - r.cx * sc / 2}" y="${Y(p.y) - r.cy * sc / 2}" width="${r.cx * sc}" height="${r.cy * sc}" fill="var(--ink)"/>${W > 520 ? `<text x="${X(p.x + r.ox)}" y="${Y(p.y + r.oy) + h / 2 + 13}" text-anchor="middle">${esc(r.lab)} ${fx(r.L)}×${fx(r.B)}</text>` : ''}</g>`; });
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Planta ${esc(piso)}">${s}</svg>`;
@@ -4608,7 +4623,10 @@ function renderZapatas() {
   }
   const nOk = all.filter((r) => (r.okZP ?? r.ok)).length;
   $('#zTop').innerHTML = `<div class="kpi"><div><b>${all.length}</b><small>zapatas</small></div><div><b class="ok">${nOk}</b><small>cumplen</small></div><div><b>${all.filter((r) => r.straps.length).length}</b><small>en lindero</small></div><div><b>${Object.keys(S.zd).length}</b><small>diseñadas en ZapatasPro</small></div></div>${lindHTML()}`;
-  $$('[data-lind]', sec).forEach((c) => c.addEventListener('change', () => { S.cfg.lind = $$('[data-lind]', sec).filter((x) => x.checked).map((x) => x.dataset.lind).join(','); guardar(); recalcCim(); S.zd = {}; elegirZapata(ZP.cur.c1, undefined, undefined, true); }));
+  const aplicarLind = () => { guardar(); recalcCim(); S.zd = {}; elegirZapata(ZP.cur.c1, undefined, undefined, true); };
+  $$('[data-lind]', sec).forEach((c) => c.addEventListener('change', () => { S.cfg.lind = $$('[data-lind]', sec).filter((x) => x.checked).map((x) => x.dataset.lind).join(','); aplicarLind(); }));
+  $$('[data-lindall]', sec).forEach((b) => b.addEventListener('click', () => { S.cfg.lind = b.dataset.lindall; aplicarLind(); }));
+  $('#lindD', sec)?.addEventListener('change', (e) => { const v = num(e.target.value); S.cfg.lindD = v > 0 ? v : 0; aplicarLind(); });
   const cur = ZP.cur, z1 = all.find((z) => z.key === cur.c1), z2 = all.find((z) => z.key === cur.c2);
   const opt = (sel, skip) => all.filter((z) => z.key !== skip).map((z) => `<option value="${esc(z.key)}" ${z.key === sel ? 'selected' : ''}>${esc(z.lab)}${z.straps.length ? ' (lindero)' : ''}</option>`).join('');
   $('#zSel').innerHTML = `<h3>${esc(z1.lab)}${cur.tipo !== 'aislada' && z2 ? ` + ${esc(z2.lab)}` : ''}</h3><div class="sub">Columna ${esc(z1.col || '—')} ${z1.sec.b}×${z1.sec.h} cm · ${esc(z1.tipo)} en el prediseño</div>
