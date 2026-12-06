@@ -64,6 +64,7 @@ namespace EstructuraProRevit
                     .Where(e => { var c = e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? ""; return c.StartsWith("EPRO:") && !c.StartsWith("EPRO:LOSA") && (columnas || c.StartsWith("EPRO:VC:") == vc); }).Select(e => e.Id).ToList();
                 if (viejos.Count > 0) { doc.Delete(viejos); log.Add($"Reemplazados {viejos.Count} elementos del envío anterior."); }
 
+                HookEst = HookEstribo(doc);
                 var baseSym = Familia(doc, cat, columnas ? new[] { "column", "columna" } : new[] { "beam", "viga" }, log);
                 if (baseSym == null) { t.RollBack(); Msg.Aviso(string.Join("\n", log) + "\n\nCarga una familia rectangular de hormigón (columna o viga) con parámetros b y h y vuelve a intentarlo."); return Result.Failed; }
                 if (!baseSym.IsActive) { baseSym.Activate(); doc.Regenerate(); }
@@ -186,7 +187,13 @@ namespace EstructuraProRevit
                 int cant = j - i + 1;
                 try
                 {
-                    var rb = Barra(doc, host, bt, lazo(p[i]), eje, RebarStyle.StirrupTie);
+                    Rebar rb = null;
+                    if (HookEst != null)
+                    {
+                        try { rb = Barra(doc, host, bt, lazo(p[i]), eje, RebarStyle.StirrupTie, HookEst); }
+                        catch (Exception exh) { log.Add($"{marca}: gancho nativo no aplicado ({exh.Message}); se dibujan colas."); HookEst = null; }
+                    }
+                    if (rb == null) rb = Barra(doc, host, bt, lazo(p[i]), eje, RebarStyle.StirrupTie);
                     if (rb != null)
                     {
                         if (cant > 1) rb.GetShapeDrivenAccessor().SetLayoutAsNumberWithSpacing(cant, M((p[j] - p[i]) / (cant - 1)), true, true, true);
@@ -201,8 +208,24 @@ namespace EstructuraProRevit
         }
 
         // Estribo cerrado con ganchos de 135° (E.060 7.1: extensión 6db, mínimo 7.5 cm). pt(u,v) lleva coordenadas locales de la sección al modelo.
+        // Gancho nativo de Revit (tipo «Stirrup/Tie - 135 deg.», como en las plantillas de obra): el estribo es el rectángulo cerrado y el gancho lo pone el tipo
+        internal static ElementId HookEst;
+        static ElementId HookEstribo(Document doc)
+        {
+            var tipos = new FilteredElementCollector(doc).OfClass(typeof(RebarHookType)).Cast<RebarHookType>().ToList();
+            var h = tipos.FirstOrDefault(x => x.Name.Contains("135") && (x.Name.Contains("Stirrup", StringComparison.OrdinalIgnoreCase) || x.Name.Contains("Estribo", StringComparison.OrdinalIgnoreCase) || x.Name.Contains("Tie", StringComparison.OrdinalIgnoreCase)));
+            if (h == null) { try { h = RebarHookType.Create(doc, 3 * Math.PI / 4, 6); h.Name = "Estribo 135° (6db)"; } catch { return null; } }
+            return h.Id;
+        }
+
         static IList<Curve> LazoGancho(Func<double, double, XYZ> pt, double ex, double ey, double dbe)
         {
+            if (HookEst != null)
+            {
+                var r = new[] { (-ex, ey), (-ex, -ey), (ex, -ey), (ex, ey), (-ex, ey) }; var rc = new List<Curve>();
+                for (int i = 0; i + 1 < r.Length; i++) rc.Add(Line.CreateBound(pt(r[i].Item1, r[i].Item2), pt(r[i + 1].Item1, r[i + 1].Item2)));
+                return rc;
+            }
             double L = Math.Max(6 * dbe, 0.075), c45 = L * Math.Sqrt(0.5), sep = 1.5 * dbe;
             var p4 = (-ex, ey); var p1 = (-ex, -ey); var p2 = (ex, -ey); var p3 = (ex, ey); var q = (-ex + sep, ey);
             var S = (p4.Item1 + c45, p4.Item2 - c45); var Tt = (q.Item1 + c45, q.Item2 - c45);
