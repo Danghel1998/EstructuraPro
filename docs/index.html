@@ -85,6 +85,9 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
       <button class="btn wide" id="cadUno">Dibujar elemento actual en AutoCAD</button>
       <button class="btn wide" id="cadTodos">Dibujar todos (vigas del piso / zapatas)</button>
       <button class="btn wide" id="cadNuevo">Dibujar en un dibujo nuevo</button></div>
+    <div class="cadbox"><h3>Revit 2027</h3><div id="rvtEst" class="mute">Zapatas con su acero</div>
+      <button class="btn wide" id="rvtZap">Enviar zapatas a Revit</button>
+      <div class="mute" style="font-size:11.5px;margin-top:4px">Luego, en Revit: pestaña <b>EstructuraPro</b> → <b>Zapatas (último envío)</b>.</div></div>
     <ul class="notas">
       <li>Leer de ETABS usa el ETABS que tengas abierto con el análisis corrido (puente de la app de escritorio).</li>
       <li>También puedes exportar las tablas a Excel desde ETABS (File → Export → ETABS Tables to Excel) y cargarlas aquí.</li>
@@ -5533,6 +5536,37 @@ async function dibujarTodosCAD() {
   $('#cadNuevo').addEventListener('click', () => { CAD.nuevo = true; enviarCAD(planoActual()); });
   document.addEventListener('change', (e) => { if (CAD.vivo && e.target.closest('#v-losas, #v-escaleras')) cadAuto(); });
 })();
+
+// ===================== Revit: envío del diseño de zapatas =====================
+function revitZapatas() {
+  const Z = S.R.zapatas.filter((z) => z.p && z.L && z.B); if (!Z.length) return null;
+  const tipos = [];
+  for (const z of Z) {
+    const firma = `${z.L.toFixed(2)}x${z.B.toFixed(2)}x${(z.c?.h || 0.6).toFixed(2)}|${z.fL?.s}|${z.fB?.s}|${z.db}`;
+    let t = tipos.find((q) => q.firma === firma); if (!t) { t = { firma, z, n: 0 }; tipos.push(t); } t.n++; z._tipo = t;
+  }
+  tipos.sort((p, q) => q.z.L * q.z.B - p.z.L * p.z.B).forEach((t, i) => { t.nom = `Z-${i + 1}`; });
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  return {
+    archivo: 'zapatas.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm',
+    fc: S.cfg.fc, fy: S.cfg.fy, rec: 0.075, gancho: 0.15, Df: S.cfg.Df || 1.5, nivelSuperior: 0,
+    zapatas: Z.map((z) => { const b = BARS[z.db] || BARS['5/8']; return { key: z.key, lab: z.lab, tipo: z._tipo.nom, x: r3(z.p.x), y: r3(z.p.y), ox: r3(z.ox || 0), oy: r3(z.oy || 0), cx: r3(z.cx || 0.3), cy: r3(z.cy || 0.3), L: r3(z.L), B: r3(z.B), hz: r3(z.c?.h || 0.6), db: BARS[z.db] ? z.db : '5/8', dbmm: +(b.d * 10).toFixed(1), sL: z.fL?.s || 20, sB: z.fB?.s || 20 }; }),
+  };
+}
+async function enviarRevit() {
+  const d = revitZapatas(); if (!d) { aviso('Primero carga un modelo con zapatas.'); return; }
+  const url = urlCAD().replace('/api/cad', '/api/revit');
+  try {
+    const r = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(d) })).json();
+    if (r.error) throw new Error(r.error);
+    $('#rvtEst').textContent = `● ${r.n} zapatas enviadas`; $('#rvtEst').className = 'ok';
+    logLinea(`Revit: ${r.n} zapatas guardadas en ${r.ruta}. En Revit pulsa EstructuraPro → Zapatas (último envío).`);
+  } catch (e) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' })); a.download = 'zapatas.json'; a.click();
+    logLinea('Revit: sin la app de escritorio, se descargó zapatas.json. En Revit usa EstructuraPro → Zapatas desde archivo…');
+  }
+}
+$('#rvtZap').addEventListener('click', enviarRevit);
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------
 function modeloEjemplo() {

@@ -120,6 +120,21 @@ def _leer_modelo():
     return {"modelo": os.path.basename(m.GetModelFilename() or ""), "unidades": "tonf-m", "tablas": salida}
 
 
+def carpeta_revit():
+    return os.path.join(os.path.expanduser("~"), "Documents", "EstructuraPro", "revit")
+
+
+def guardar_revit(datos):
+    """Guarda el diseño para el complemento de Revit (botón «Zapatas (último envío)» en la pestaña EstructuraPro)."""
+    d = carpeta_revit()
+    os.makedirs(d, exist_ok=True)
+    nombre = os.path.basename(str(datos.get("archivo") or "zapatas.json"))
+    ruta = os.path.join(d, nombre)
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump(datos, f, ensure_ascii=False, indent=1)
+    return {"ok": True, "ruta": ruta, "n": len(datos.get("zapatas") or [])}
+
+
 class Manejador(BaseHTTPRequestHandler):
     def _cabeceras(self, tipo="application/json"):
         self.send_header("Content-Type", tipo + "; charset=utf-8")
@@ -135,17 +150,20 @@ class Manejador(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        if not self.path.startswith("/api/cad"):
+        if not (self.path.startswith("/api/cad") or self.path.startswith("/api/revit")):
             self.send_response(404)
             self.end_headers()
             return
         try:
             n = int(self.headers.get("Content-Length") or 0)
             datos = json.loads(self.rfile.read(n) or b"{}")
-            import autocad_puente
-            cuerpo = autocad_puente.dibujar(datos)
+            if self.path.startswith("/api/revit"):
+                cuerpo = guardar_revit(datos)
+            else:
+                import autocad_puente
+                cuerpo = autocad_puente.dibujar(datos)
         except Exception as e:  # noqa: BLE001
-            cuerpo = {"error": f"No se pudo dibujar en AutoCAD: {e}"}
+            cuerpo = {"error": f"No se pudo completar: {e}"}
         out = json.dumps(cuerpo, default=str).encode("utf-8")
         self.send_response(200)
         self._cabeceras()

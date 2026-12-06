@@ -16,18 +16,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Compilar complemento de Revit 2027
+        run: dotnet build revit/EstructuraProRevit.csproj -c Release -o revit_bin
       - name: Instalar dependencias
         run: pip install "pyinstaller>=6.10" "pywebview>=5.3" "comtypes>=1.4"
       - name: Compilar EstructuraPro.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed --name EstructuraPro
-          --icon escritorio/icono.ico --paths . --add-data "docs;docs"
+          --icon escritorio/icono.ico --paths . --add-data "docs;docs" --add-data "revit_bin/EstructuraProRevit.dll;revit_bin"
           --collect-submodules comtypes --hidden-import etabs_puente --hidden-import autocad_puente
           escritorio/app.py
       - uses: actions/upload-artifact@v4
         with:
           name: EstructuraPro
-          path: dist/EstructuraPro.exe
+          path: |
+            dist/EstructuraPro.exe
+            revit_bin/EstructuraProRevit.dll
       - name: Publicar versión
         uses: softprops/action-gh-release@v2
         with:
@@ -36,5 +43,8 @@ jobs:
           body: |
             Descarga **EstructuraPro.exe** y ábrelo con doble clic.
             Para leer en vivo: abre ETABS con tu modelo y corre el análisis antes de pulsar «Leer de ETABS en vivo».
+            Revit 2027: al abrir EstructuraPro se instala la pestaña «EstructuraPro» en Revit (reinicia Revit si estaba abierto).
             La primera vez Windows puede mostrar «Windows protegió su PC»: Más información → Ejecutar de todas formas.
-          files: dist/EstructuraPro.exe
+          files: |
+            dist/EstructuraPro.exe
+            revit_bin/EstructuraProRevit.dll
