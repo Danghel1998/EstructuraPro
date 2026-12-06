@@ -4914,7 +4914,7 @@ document.addEventListener('click', (e) => {
 }, true);
 
 // ===================== Panel lateral: modelo ETABS en 3D =====================
-const MD = { abierto: false, listo: false, piso: '', ver: { col: true, vig: true, mur: true, los: false, zap: true, eje: true, ate: true }, modo: 'estado', sel: null, objs: [] };
+const MD = { abierto: false, listo: false, piso: '', ver: { col: true, vig: true, mur: true, los: false, zap: true, ace: false, eje: true, ate: true }, modo: 'estado', sel: null, objs: [] };
 
 function cargarThree() {
   if (window.THREE && THREE.OrbitControls) return Promise.resolve();
@@ -4983,7 +4983,7 @@ function abrirModelo(on) {
     d.innerHTML = `<div class="mgrip" title="Arrastra para cambiar el ancho"></div>
       <div class="mhead"><h3>Vista 3D</h3><span class="sp"></span><button class="btn sm" data-mv="top">Planta</button><button class="btn sm" data-mv="y">Lateral</button><button class="btn sm" data-mv="x">Frente</button><button class="btn sm" data-mv="3d">Iso</button><button class="btn sm" id="mEnf" title="Acercar la cámara al elemento seleccionado">Enfocar</button><button class="btn sm" id="mCerrar" aria-label="Cerrar">✕</button></div>
       <div class="mbar"><label>Piso <select id="mPiso"></select></label><label>Color <select id="mModo"><option value="estado">Estado del diseño</option><option value="seccion">Por sección</option></select></label>
-      <span class="mchk">${[['eje', 'Ejes'], ['col', 'Columnas'], ['vig', 'Vigas'], ['mur', 'Muros'], ['los', 'Losas'], ['zap', 'Zapatas'], ['ate', 'Atenuar el resto al seleccionar']].map(([k, t]) => `<label><input type="checkbox" data-mt="${k}" ${MD.ver[k] ? 'checked' : ''}> ${t}</label>`).join('')}</span></div>
+      <span class="mchk">${[['eje', 'Ejes'], ['col', 'Columnas'], ['vig', 'Vigas'], ['mur', 'Muros'], ['los', 'Losas'], ['zap', 'Zapatas'], ['ace', 'Acero'], ['ate', 'Atenuar el resto al seleccionar']].map(([k, t]) => `<label><input type="checkbox" data-mt="${k}" ${MD.ver[k] ? 'checked' : ''}> ${t}</label>`).join('')}</span></div>
       <div class="mview"><div id="m3d"></div><div class="mtip" id="mTip"></div></div>
       <div class="mleg" id="mLeg"></div><div class="minfo" id="mInfo"></div>`;
     document.body.appendChild(d);
@@ -5025,6 +5025,7 @@ function caja(a, b, w, h, ofs) { // eje a→b, ancho w (horizontal), peralte h, 
 function errorModelo(e) { if (!MD.listo) { $('#m3d').textContent = /webgl/i.test(e.message || '') ? 'Este equipo no permite gráficos 3D (WebGL) en la ventana. Actualiza el driver de video o abre la app web en Chrome.' : 'No se pudo iniciar la vista 3D.'; } const b = $('#mInfo'); if (b) b.innerHTML = `<p class="bad">No se pudo dibujar el modelo: ${esc(e.message || e)}</p><p class="mute">Mándame una captura de este mensaje.</p>`; }
 function construirModelo() {
   const { L, nW, nF } = elementosModelo(); MD.data = L; MD.nW = nW; MD.nF = nF;
+  if (MD.ace) { for (const o of MD.ace) { MD.grupo.remove(o.obj); o.obj.geometry.dispose(); } MD.ace = null; }
   for (const o of MD.objs) { o.geometry.dispose(); o.children.forEach((c) => c.geometry.dispose()); MD.grupo.remove(o); } MD.objs = [];
   for (const el of L) {
     let m; try {
@@ -5080,6 +5081,88 @@ function construirEjes(L, zSt) {
   }
   MD.z0 = z0;
 }
+
+// ---- Acero en la vista 3D (misma geometría que se envía a Revit) ----
+function lazoGanchoPts(ex, ey, dbe) {   // estribo con ganchos a 135° (E.060 7.1: 6db, mín. 7.5 cm); puntos locales (u, v)
+  const L = Math.max(6 * dbe, 0.075), c = L * Math.SQRT1_2, sep = 1.5 * dbe, q = [-ex + sep, ey];
+  return [[-ex + c, ey - c], [-ex, ey], [-ex, -ey], [ex, -ey], [ex, ey], q, [q[0] + c, q[1] - c]];
+}
+function uniformes(arr, tol = 1e-6) { return arr; }
+function geoAcero() {
+  const out = [], r3 = (v) => Math.round(v * 1000) / 1000;
+  const nuevo = (key, t, st, kind) => { const o = { key, t, st, kind, p: [] }; out.push(o); return o; };
+  const seg = (o, a, b) => o.p.push(a[0], a[2], -a[1], b[0], b[2], -b[1]);          // ETABS (x,y,z) → escena (x, z, -y)
+  const poli = (o, pts) => { for (let i = 0; i + 1 < pts.length; i++) seg(o, pts[i], pts[i + 1]); };
+  // columnas
+  const cols = revitColumnas()?.columnas || [];
+  const zMin = Math.min(...cols.map((c) => c.z0)), zMax = Math.max(...cols.map((c) => c.z1));
+  for (const c of cols) {
+    const L = nuevo(c.key, 'col', c.story, 'long'), E = nuevo(c.key, 'col', c.story, 'est');
+    for (const v of c.barras || []) {
+      const leg = 12 * v.dbmm / 1000, alX = Math.abs(v.dx) >= Math.abs(v.dy), sg = alX ? (v.dx > 0 ? -1 : 1) : (v.dy > 0 ? -1 : 1);
+      const Q = (z, off) => [c.x + v.dx + (alX ? sg * off : 0), c.y + v.dy + (alX ? 0 : sg * off), z], pts = [];
+      if (Math.abs(c.z0 - zMin) < 0.01) pts.push(Q(c.z0 + c.rec, leg));
+      pts.push(Q(c.z0 + c.rec, 0), Q(c.z1 - c.rec, 0));
+      if (Math.abs(c.z1 - zMax) < 0.01) pts.push(Q(c.z1 - c.rec, leg));
+      poli(L, pts);
+    }
+    const H = c.z1 - c.z0, lo = Math.min(Math.max(c.lo || 0, Math.max(c.b, c.h), H / 6), H / 2), so = Math.max(c.so || 10, 5) / 100, sf = Math.max(c.sf || 20, 8) / 100, dbe = c.dbeMm / 1000;
+    const baja = [0.05]; while (baja.at(-1) + so <= lo + 1e-6) baja.push(r3(baja.at(-1) + so));
+    const zi = baja.at(-1), hueco = H - 2 * zi, nc = Math.max(1, Math.ceil(hueco / sf - 1e-6)), pos = new Set(baja);
+    for (let k = 1; k < nc; k++) pos.add(r3(zi + hueco * k / nc)); for (const q of baja) pos.add(r3(H - q));
+    const lz = lazoGanchoPts(c.b / 2 - c.rec, c.h / 2 - c.rec, dbe);
+    for (const z of pos) poli(E, lz.map(([u, w]) => [c.x + u, c.y + w, c.z0 + z]));
+  }
+  // vigas de piso y de cimentación
+  const vigas = [...(revitVigas()?.vigas || []), ...(revitVC()?.vigas || [])];
+  for (const v of vigas) {
+    const Lc = Math.hypot(v.x2 - v.x1, v.y2 - v.y1), dx = (v.x2 - v.x1) / Lc, dy = (v.y2 - v.y1) / Lc;
+    let sa = v.apIzq ?? 0.15, sb = Lc - (v.apDer ?? 0.15); if (v.ln > 0.3 && v.ln < Lc) { sa = (Lc - v.ln) / 2; sb = Lc - sa; }
+    const ln = Math.max(sb - sa, 0.5), dbe = v.dbeMm / 1000, rec = v.rec;
+    const P = (s, t, z) => [v.x1 + dx * s - dy * t, v.y1 + dy * s + dx * t, z];
+    const zSup = v.z - rec - dbe, zInf = v.z - v.h + rec + dbe, tmax = v.b / 2 - rec - dbe;
+    const L = nuevo(v.key, v.key.startsWith('VC:') ? 'vcim' : 'vig', v.story, 'long'), E = nuevo(v.key, L.t, v.story, 'est');
+    const lat = (k, mm) => { const r = mm / 2000, a = -(tmax - r), c = tmax - r; return k <= 1 ? [0] : Array.from({ length: k }, (_, i) => a + (c - a) * i / (k - 1)); };
+    const recta = (s0, s1, t, z, mm, g0, g1) => { const leg = 12 * mm / 1000, pts = []; if (g0) pts.push(P(s0, t, z + g0 * leg)); pts.push(P(s0, t, z), P(s1, t, z)); if (g1) pts.push(P(s1, t, z + g1 * leg)); poli(L, pts); };
+    for (const [cara, z, sg] of [['sup', zSup, -1], ['inf', zInf, 1]]) { const g = v[cara]; if (g && g.n > 0) for (const t of lat(g.n, g.dbmm)) recta(0.05, Lc - 0.05, t, z, g.dbmm, sg, sg); }
+    for (const g of v.bastones || []) {
+      const fila = g.dbmm / 1000 + 0.03, z = g.cara === 'sup' ? zSup - fila : zInf + fila; let s0, s1;
+      if (g.pos === 'izq') { s0 = sa; s1 = Math.min(sa + (v.Lb1 || ln / 3), Lc - 0.05); } else if (g.pos === 'der') { s1 = sb; s0 = Math.max(sb - (v.Lb2 || ln / 3), 0.05); } else { s0 = sa + ln / 4 - 0.15; s1 = sb - ln / 4 + 0.15; }
+      for (const t of lat(g.n, g.dbmm)) recta(s0, s1, t, z, g.dbmm, 0, 0);
+    }
+    if (v.lat && v.lat.n > 0) for (let i = 1; i <= v.lat.n; i++) { const z = zInf + (zSup - zInf) * i / (v.lat.n + 1); for (const t of [-(tmax - v.lat.dbmm / 2000), tmax - v.lat.dbmm / 2000]) recta(0.05, Lc - 0.05, t, z, v.lat.dbmm, 0, 0); }
+    const za = v.z - rec, zb = v.z - v.h + rec, zc = (za + zb) / 2, lz = lazoGanchoPts(v.b / 2 - rec, (za - zb) / 2, dbe);
+    for (const s of v.estribos || []) poli(E, lz.map(([u, w]) => P(sa + s, u, zc + w)));
+  }
+  // zapatas: parrilla inferior (// L y // B) con ganchos verticales de 15 cm
+  for (const z of revitZapatas()?.zapatas || []) {
+    const cx = z.x + (z.ox || 0), cy = z.y + (z.oy || 0), top = (S.geo.P && 0, (S.R.zapatas.find((q) => q.key === z.key)?.p.z ?? 0) - 0.05), zz = top - z.hz + 0.075 + z.dbmm / 2000;
+    const o = nuevo(z.key, 'zap', 'Base', 'long'), hk = 0.15, rc = 0.075;
+    const nL = Math.max(2, Math.floor((z.B - 2 * rc) / (z.sL / 100)) + 1), nB = Math.max(2, Math.floor((z.L - 2 * rc) / (z.sB / 100)) + 1);
+    for (let i = 0; i < nL; i++) { const y = cy - z.B / 2 + rc + (z.B - 2 * rc) * i / (nL - 1); poli(o, [[cx - z.L / 2 + rc, y, zz + hk], [cx - z.L / 2 + rc, y, zz], [cx + z.L / 2 - rc, y, zz], [cx + z.L / 2 - rc, y, zz + hk]]); }
+    for (let i = 0; i < nB; i++) { const x = cx - z.L / 2 + rc + (z.L - 2 * rc) * i / (nB - 1), z2 = zz + z.dbmm / 1000; poli(o, [[x, cy - z.B / 2 + rc, z2 + hk], [x, cy - z.B / 2 + rc, z2], [x, cy + z.B / 2 - rc, z2], [x, cy + z.B / 2 - rc, z2 + hk]]); }
+  }
+  return out;
+}
+function pintarAcero() {
+  if (!MD.listo || !MD.data) return;
+  const quitar = () => { if (MD.ace) for (const o of MD.ace) o.obj.visible = false; };
+  if (!MD.ver.ace) { quitar(); return; }
+  if (!MD.ace) {
+    MD.ace = []; const M = { long: new THREE.LineBasicMaterial({ color: 0xd62828 }), est: new THREE.LineBasicMaterial({ color: 0xf77f00 }) };
+    try {
+      for (const o of geoAcero()) {
+        if (!o.p.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3));
+        const obj = new THREE.LineSegments(g, M[o.kind]); obj.renderOrder = 6; MD.grupo.add(obj); MD.ace.push({ obj, key: o.key, t: o.t, st: o.st });
+      }
+    } catch (e) { console.error(e); aviso('No se pudo dibujar el acero: ' + e.message); }
+  }
+  const sel = MD.sel && MD.data.find((e) => e.t === MD.sel.t && e.un === MD.sel.un);
+  for (const o of MD.ace) {
+    const modelo = o.t === 'vcim' ? 'vig' : o.t, esSel = sel && sel.key === o.key;
+    o.obj.visible = sel && MD.ver.ate ? !!esSel : !!MD.ver[modelo] && (!MD.piso || o.st === MD.piso || o.t === 'zap' || o.t === 'vcim');
+  }
+}
 function pintarModelo(soloColor) {
   if (!MD.listo || !MD.data) return;
   const C = { ok: colorCSS('--ok'), bad: colorCSS('--bad'), sup: colorCSS('--warn'), nd: new THREE.Color('#9aa2ab'), sel: colorCSS('--sel') };
@@ -5091,7 +5174,7 @@ function pintarModelo(soloColor) {
     const sn = el.t + ':' + (el.sec?.n || '—') + (el.t === 'mur' ? ` (${el.sec.b} cm)` : ''); if (!(sn in secs)) secs[sn] = { c: new THREE.Color(PAL[ns++ % PAL.length]), n: 0 }; if (vis) secs[sn].n++;
     const esSel = MD.sel && MD.sel.t === el.t && MD.sel.un === el.un;
     const col = esSel ? C.sel : el.t === 'los' ? new THREE.Color('#b8bcc2') : MD.modo === 'seccion' ? secs[sn].c : C[el.est];
-    let op = el.t === 'los' ? 0.25 : el.t === 'mur' ? 0.75 : 1; const dim = atenuar && !esSel; if (dim) op = Math.min(op, 0.13);
+    let op = el.t === 'los' ? 0.25 : el.t === 'mur' ? 0.75 : 1; const dim = atenuar && !esSel; if (dim) op = Math.min(op, 0.13); if (MD.ver.ace && (el.t === 'col' || el.t === 'vig' || el.t === 'zap')) op = Math.min(op, 0.14);
     el.mesh.children.forEach((c) => { c.visible = !dim; }); el.mesh.renderOrder = esSel ? 5 : 0;
     if (el.mesh.material && el.mesh.material.dispose) el.mesh.material.dispose();
     el.mesh.material = new THREE.MeshLambertMaterial({ color: col, transparent: op < 1, opacity: op, side: THREE.DoubleSide, depthWrite: op === 1, emissive: esSel ? col.clone().multiplyScalar(0.35) : new THREE.Color(0) });
@@ -5104,6 +5187,7 @@ function pintarModelo(soloColor) {
     ? [['ok', 'Cumple'], ['bad', 'Revisar'], ['sup', 'Sección no reconocida'], ['nd', 'Sin diseño']].map(([k, t]) => `<span><i style="background:#${C[k].getHexString()}"></i>${t}</span>`).join('')
     : Object.entries(secs).filter(([, v]) => v.n).map(([k, v]) => `<span><i style="background:#${v.c.getHexString()}"></i>${esc(k.split(':')[1])} <small class="mute">${{ col: 'col', vig: 'viga', mur: 'muro', los: 'losa', zap: 'zap' }[k.split(':')[0]]} ×${v.n}</small></span>`).join('');
   $('#mLeg').innerHTML = `<div class="mcnt">${cnt('col')} columnas · ${cnt('vig')} vigas · ${cnt('mur')} paños de muro · ${cnt('zap')} zapatas${sup ? ` · <b class="warn">${sup} con sección no reconocida</b>` : ''}${!MD.nW && S.R.muros.length ? '<br><small class="mute">Los muros no se dibujan: falta la tabla «Wall Object Connectivity».</small>' : ''}</div>${leg}`;
+  try { pintarAcero(); } catch (e) { console.error(e); }
   if (!soloColor) encuadrar();
 }
 function encuadrar() {
