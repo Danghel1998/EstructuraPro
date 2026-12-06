@@ -4888,7 +4888,7 @@ const EXPLICA = {
 };
 function solucionesColumna(r) {
   const base = r, ov0 = S.ov.columnas[r.key] || {}, cands = [];
-  const prueba = (titulo, detalle, ov) => { const x = disColumna(base, { ...ov0, ...ov }); cands.push({ titulo, detalle, ov: { ...ov0, ...ov }, x, ok: x.ok, info: x.res ? `${x.b}×${x.h} · ${x.res.rotulo_acero} · ${x.res.estribos.rotulo_estribos}${x.nr > 2 || x.nrb > 2 ? ` · ${x.nr}×${x.nrb} ramas` : ''}` : (x.err || '') }); };
+  const prueba = (titulo, detalle, ov) => { const x = disColumna(base, { ...ov0, ...ov }); cands.push({ titulo, detalle, patch: ov, ov: { ...ov0, ...ov }, x, ok: x.ok, info: x.res ? `${x.b}×${x.h} · ${x.res.rotulo_acero} · ${x.res.estribos.rotulo_estribos}${x.nr > 2 || x.nrb > 2 ? ` · ${x.nr}×${x.nrb} ramas` : ''}` : (x.err || '') }); };
   const f = fallasColumna(r).join(' ');
   if (/Cortante|Ash/.test(f)) {
     prueba('Estribos de 3 ramas en cada dirección', 'Agrega una rama interior (gancho o estribo) en cada dirección.', { nr: 3, nrb: 3, n: r.n, db: r.db });
@@ -4906,16 +4906,19 @@ function solucionesColumna(r) {
   if (!cands.length) prueba('Armado automático', 'Recalcula el diseño desde cero.', {});
   return cands;
 }
+function candViga(D0, fn, autoBarras) {
+  const D = clon(D0); fn(D);
+  if (autoBarras) D.barras = autoBarrasViga(D.mu, D.b, D.h, { ...S.cfg, fc: D.fc, fy: D.fy });
+  let R = calcular(D);
+  if (autoBarras) for (let it = 0; it < 4; it++) { let c = false; if (!R.caraIzq) { D.barras[0][1].n++; c = true; } if (!R.caraDer) { D.barras[4][1].n++; c = true; } R.cuarto.forEach((ok, i) => { if (!ok) { D.barras[i][1].n++; c = true; } }); if (!c) break; R = calcular(D); }
+  if (R.T.hay && R.T.latReq > 0 && !(D.lat?.n > 0)) { D.lat = { n: 2 * Math.ceil(R.T.latReq / (2 * BARS['1/2'].a)), id: '1/2' }; R = calcular(D); }
+  return { D, R, errs: R.avisos.filter((a) => !/Ln\/h/.test(a)), mt: metrado(D, R) };
+}
 function solucionesViga(r) {
   const D0 = clon(S.vd[r.key] || r.D), cands = [];
   const prueba = (titulo, detalle, fn, autoBarras) => {
-    const D = clon(D0); fn(D);
-    if (autoBarras) D.barras = autoBarrasViga(D.mu, D.b, D.h, { ...S.cfg, fc: D.fc, fy: D.fy });
-    let R = calcular(D);
-    if (autoBarras) for (let it = 0; it < 4; it++) { let c = false; if (!R.caraIzq) { D.barras[0][1].n++; c = true; } if (!R.caraDer) { D.barras[4][1].n++; c = true; } R.cuarto.forEach((ok, i) => { if (!ok) { D.barras[i][1].n++; c = true; } }); if (!c) break; R = calcular(D); }
-    if (R.T.hay && R.T.latReq > 0 && !(D.lat?.n > 0)) { D.lat = { n: 2 * Math.ceil(R.T.latReq / (2 * BARS['1/2'].a)), id: '1/2' }; R = calcular(D); }
-    const errs = R.avisos.filter((a) => !/Ln\/h/.test(a)), mt = metrado(D, R);
-    cands.push({ titulo, detalle, D, ok: !errs.length, info: `${D.b}×${D.h} · sup ${[1, 3, 5].map((i) => armPos(D, i)).join(' / ')} · inf ${[0, 2, 4].map((i) => armPos(D, i)).join(' / ')} · Ø${D.estribo}" ${R.distribucion} · ${fx(mt.total, 1)} kg`, quedan: errs });
+    const { D, R, errs, mt } = candViga(D0, fn, autoBarras);
+    cands.push({ titulo, detalle, fn, autoBarras, D, ok: !errs.length, info: `${D.b}×${D.h} · sup ${[1, 3, 5].map((i) => armPos(D, i)).join(' / ')} · inf ${[0, 2, 4].map((i) => armPos(D, i)).join(' / ')} · Ø${D.estribo}" ${R.distribucion} · ${fx(mt.total, 1)} kg`, quedan: errs });
   };
   const av = r.R.avisos.join(' ');
   if (/torsi/i.test(av) && modoTorsion(r.key) === 'equil') prueba('Torsión de compatibilidad (E.060 11.6.2.2)', `Si la viga solo toma torsión porque la losa o las vigas que llegan quieren girar con ella (viga de borde), Tu se reduce a φTcr = ${fx(r.R.T.phiTcr)} t·m. No vale si sostiene un volado.`, (D) => { D.tipoTorsion = 'compatibilidad'; });
@@ -4932,11 +4935,24 @@ function solucionesViga(r) {
 }
 function solucionesMuro(r) {
   const ov0 = S.ov.muros[r.key] || {}, cands = [];
-  const prueba = (titulo, detalle, ov) => { const x = disMuro(r, { ...ov0, ...ov }); cands.push({ titulo, detalle, ov: { ...ov0, ...ov }, ok: x.ok, info: `${fx(x.Lm)} × ${fx(x.tm)} m · núcleos ${x.n}Ø${x.id}" · alma Ø${x.barW}" @ ${m2s(x.sV)} / @ ${m2s(x.sH)} · ratio ${fx(x.rmax)}` }); };
+  const prueba = (titulo, detalle, ov) => { const x = disMuro(r, { ...ov0, ...ov }); cands.push({ titulo, detalle, patch: ov, ov: { ...ov0, ...ov }, ok: x.ok, info: `${fx(x.Lm)} × ${fx(x.tm)} m · núcleos ${x.n}Ø${x.id}" · alma Ø${x.barW}" @ ${m2s(x.sV)} / @ ${m2s(x.sH)} · ratio ${fx(x.rmax)}` }); };
   prueba('Núcleos automáticos', 'Busca de nuevo el acero de los extremos.', { cab: undefined });
   prueba(`Espesor t = ${fx(r.tm + 0.05)} m`, 'Más área de concreto para corte y flexocompresión.', { t: r.tm + 0.05, cab: undefined });
   prueba(`Longitud L = ${fx(r.Lm + 0.25)} m`, 'Más brazo para el momento en el plano.', { L: r.Lm + 0.25, cab: undefined });
   return cands;
+}
+// elementos iguales (misma posición en planta y misma sección) en los demás pisos
+function gemelos(mod, r) {
+  const G = S.geo, tab = mod === 'vigas' ? G?.V : mod === 'columnas' ? G?.C : null, t0 = tab?.[r.un]; if (!t0) return [];
+  const pos = (t) => { const a = G.P[t.i], b = G.P[t.j]; if (!a || !b) return null; if (mod === 'columnas') return [a.x, a.y]; const q = [[a.x, a.y], [b.x, b.y]].sort((u, v) => u[0] - v[0] || u[1] - v[1]); return [...q[0], ...q[1]]; };
+  const p0 = pos(t0); if (!p0) return [];
+  return S.R[mod].filter((x) => x.key !== r.key && x.story !== r.story && x.sec?.n === r.sec?.n && tab[x.un] && (() => { const p = pos(tab[x.un]); return p && p.every((v, i) => Math.abs(v - p0[i]) < 0.06); })());
+}
+function aplicarEn(mod, g, c) {
+  if (mod === 'columnas') { S.ov.columnas[g.key] = { ...(S.ov.columnas[g.key] || {}), ...c.patch }; delete S.cd[g.key]; const i = S.R.columnas.findIndex((x) => x.key === g.key); S.R.columnas[i] = disColumna(g, S.ov.columnas[g.key]); delete S.R.columnas[i].okZP; return S.R.columnas[i].ok; }
+  const { D } = candViga(clon(S.vd[g.key] || g.D), c.fn, c.autoBarras);
+  S.ov.vigas[g.key] = { ...(S.ov.vigas[g.key] || {}), tor: c.D.tipoTorsion === 'compatibilidad' ? 'compat' : 'equil' }; S.vd[g.key] = clon(D);
+  const i = S.R.vigas.findIndex((x) => x.key === g.key); S.R.vigas[i] = disViga(g, {}); return S.R.vigas[i].ok;
 }
 function abrirSoluciones(mod, key) {
   const r = S.R[mod].find((x) => x.key === key); if (!r) return;
@@ -4945,13 +4961,15 @@ function abrirSoluciones(mod, key) {
   else if (mod === 'vigas') { fallas = r.R.avisos.filter((a) => !/Ln\/h/.test(a)); cands = solucionesViga(r); }
   else { fallas = [r.rmax > 1 && `Flexocompresión en el plano (ratio ${fx(r.rmax)})`, !r.okV && 'Cortante mayor que el máximo de la sección'].filter(Boolean); cands = solucionesMuro(r); }
   cands.sort((a, b) => b.ok - a.ok);
+  const gem = mod === 'muros' ? [] : gemelos(mod, r);
   const nombre = { columnas: 'Columna', vigas: 'Viga', muros: 'Placa' }[mod];
   const m = document.createElement('div'); m.className = 'solm';
   m.innerHTML = `<div class="solc" role="dialog" aria-label="Soluciones"><div class="solh"><div><h3>${nombre} ${esc(r.lab)} · ${esc(r.story)}</h3><div class="mute" style="font-size:13px">Qué falla y qué podemos hacer</div></div><button class="btn" data-x>Cerrar</button></div>
   <div class="solf">${fallas.map((f) => { const k = Object.keys(EXPLICA).find((x) => f.startsWith(x)); return `<div><b class="bad">✗ ${esc(f)}</b>${k ? `<div class="mute">${EXPLICA[k]}</div>` : ''}</div>`; }).join('') || '<div class="mute">Sin fallas registradas.</div>'}</div>
   <h3 style="margin:14px 0 6px;font-size:15px">Soluciones probadas con el mismo cálculo</h3>
   <div class="soll">${cands.map((c, i) => `<div class="soli ${c.ok ? 'ok1' : ''}"><div><b>${esc(c.titulo)}</b> ${pill(c.ok, c.ok ? 'Cumple' : 'Aún no cumple')}<div class="mute">${esc(c.detalle)}</div><div class="solinfo">${esc(c.info)}${c.quedan?.length ? `<br><span class="bad">${esc(c.quedan.slice(0, 2).join(' · '))}</span>` : ''}</div></div><button class="btn ${c.ok ? 'pri' : ''}" data-i="${i}">Aplicar</button></div>`).join('')}</div>
-  <p class="mute" style="font-size:12.5px;margin:12px 0 0">Aplicar cambia solo este elemento. Si cambias la sección, recuerda actualizarla también en el modelo de ETABS y volver a analizar.</p>
+  ${gem.length ? `<label class="solg" style="display:flex;gap:8px;align-items:flex-start;margin:12px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px"><input type="checkbox" id="solTodos" checked style="margin-top:3px"><span><b>Aplicar también a los pisos con el mismo elemento</b><span class="mute" style="display:block;font-size:12.5px">Misma posición y misma sección en: ${esc(gem.map((x) => x.story + (x.ok ? '' : ' ✗')).join(', '))}. Cada uno se vuelve a calcular con sus propias cargas.</span></span></label>` : ''}
+  <p class="mute" style="font-size:12.5px;margin:12px 0 0">Aplicar cambia solo este elemento (o los marcados arriba). Si cambias la sección, recuerda actualizarla también en el modelo de ETABS y volver a analizar.</p>
   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn" data-ed>Editar a mano</button></div></div>`;
   document.body.appendChild(m);
   const cerrar = () => { m.remove(); document.removeEventListener('keydown', ek); };
@@ -4964,7 +4982,8 @@ function abrirSoluciones(mod, key) {
     if (mod === 'columnas') { S.ov.columnas[key] = c.ov; delete S.cd[key]; const i = S.R.columnas.findIndex((x) => x.key === key); S.R.columnas[i] = disColumna(r, c.ov); delete S.R.columnas[i].okZP; elegirColumna(key); }
     else if (mod === 'vigas') { S.ov.vigas[key] = { ...(S.ov.vigas[key] || {}), tor: c.D.tipoTorsion === 'compatibilidad' ? 'compat' : 'equil' }; S.vd[key] = clon(c.D); const i = S.R.vigas.findIndex((x) => x.key === key); S.R.vigas[i] = disViga(r, {}); elegirViga(key); }
     else { S.ov.muros[key] = c.ov; const i = S.R.muros.findIndex((x) => x.key === key); S.R.muros[i] = disMuro(r, c.ov); S.sel.muros = key; renderMod('muros'); }
-    navHTML(); aviso(`Aplicado en ${nombre.toLowerCase()} ${r.lab}: ${c.titulo}.`);
+    let extra = ''; if (gem.length && $('#solTodos', m)?.checked) { let ok = 0; for (const g of gem) if (aplicarEn(mod, g, c)) ok++; extra = ` También en ${gem.length} piso(s) iguales (${ok} cumplen).`; }
+    navHTML(); if (mod === 'vigas') { pintarListaVigas?.(); } aviso(`Aplicado en ${nombre.toLowerCase()} ${r.lab}: ${c.titulo}.${extra}`);
   }));
 }
 document.addEventListener('click', (e) => {
@@ -4975,7 +4994,7 @@ document.addEventListener('click', (e) => {
 }, true);
 
 // ===================== Panel lateral: modelo ETABS en 3D =====================
-const MD = { abierto: false, listo: false, piso: '', ver: { col: true, vig: true, mur: true, los: false, zap: true, vcm: true, ace: false, eje: true, ate: true }, modo: 'estado', sel: null, objs: [], aceMod: 'todo' };
+const MD = { abierto: false, listo: false, piso: '', ver: { col: true, vig: true, mur: true, los: true, zap: true, vcm: true, ace: false, eje: true, ate: true }, modo: 'estado', sel: null, objs: [], aceMod: 'todo' };
 
 function cargarThree() {
   if (window.THREE && THREE.OrbitControls) return Promise.resolve();
@@ -5211,6 +5230,34 @@ function geoAcero() {
     for (let i = 0; i < nL; i++) { const y = cy - z.B / 2 + rc + (z.B - 2 * rc) * i / (nL - 1); barra(o, [[cx - z.L / 2 + rc, y, zz + hk], [cx - z.L / 2 + rc, y, zz], [cx + z.L / 2 - rc, y, zz], [cx + z.L / 2 - rc, y, zz + hk]].map((q) => q), true, true); }
     for (let i = 0; i < nB; i++) { const x = cx - z.L / 2 + rc + (z.L - 2 * rc) * i / (nB - 1), z2 = zz + z.dbmm / 1000; barra(o, [[x, cy - z.B / 2 + rc, z2 + hk], [x, cy - z.B / 2 + rc, z2], [x, cy + z.B / 2 - rc, z2], [x, cy + z.B / 2 - rc, z2 + hk]], true, true); }
   }
+  // losas: viguetas (aligerada) o malla, bastones negativos sobre apoyos y acero de temperatura, por paño (misma geometría que Revit)
+  try {
+    for (const L of revitLosas()?.losas || []) {
+      const ins = (L.bViga ?? 0.25) / 2, dirY = L.dir === 'y', h = L.h, z = L.z, key = 'LOSA:' + L.story;
+      const rects = (L.panos || []).length ? L.panos.map((q) => ({ x0: q.x0 + ins, x1: q.x1 - ins, y0: q.y0 + ins, y1: q.y1 - ins, c: [q.cx0, q.cx1, q.cy0, q.cy1] })) : [{ x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, c: [0, 0, 0, 0] }];
+      const A = (a, c, zz) => (dirY ? [c, a, zz] : [a, c, zz]), mm = L.inf?.dbmm || 12.7, filas = Math.max(1, L.inf?.n || 1);
+      for (const r of rects) {
+        const c0 = dirY ? r.x0 : r.y0, c1 = dirY ? r.x1 : r.y1, a0 = (dirY ? r.y0 : r.x0) + 0.15, a1 = (dirY ? r.y1 : r.x1) - 0.15;
+        if (c1 - c0 < 0.3 || a1 - a0 < 0.3) continue;
+        const oi = O(key, 'los', L.story, mm), ot = O(key, 'los', L.story, L.temp?.dbmm || 6.4);
+        if (L.aligerada) {
+          const bw = 0.10, paso = 0.40, nv = Math.max(2, Math.floor((c1 - c0 - 0.3 - bw) / paso) + 1), ov = O(key, 'los', L.story, 0), zb = z - h + 0.03 + mm / 2000, hr = h - 0.05;
+          for (let i = 0; i < nv; i++) {
+            const c = c0 + 0.15 + bw / 2 + i * paso; if (c > c1 - 0.15) break;
+            for (const dc of [-bw / 2, bw / 2]) { segA(ov.p, A(a0, c + dc, z - 0.05), A(a1, c + dc, z - 0.05)); segA(ov.p, A(a0, c + dc, z - h), A(a1, c + dc, z - h)); }
+            if (L.inf) for (let k = 0; k < filas; k++) { const off = filas === 1 ? 0 : (k - (filas - 1) / 2) * 0.045; segA(oi.p, A(a0 + 0.03, c + off, zb), A(a1 - 0.03, c + off, zb)); }
+            const lnp = a1 - a0;
+            for (let ext = 0; ext < 2; ext++) { const cn = dirY ? r.c[2 + ext] : r.c[ext], Ln = Math.round((cn ? lnp / 3 : lnp / 4) * 100) / 100; segA(oi.p, A(ext ? a1 - Ln : a0, c, z - 0.025), A(ext ? a1 : a0 + Ln, c, z - 0.025)); }
+          }
+          void hr;
+        } else if (L.inf) {
+          const sep = Math.max(L.inf.sep || 0.4, 0.1), zb = z - h + 0.03 + mm / 2000;
+          for (let c = c0 + sep / 2; c < c1; c += sep) segA(oi.p, A(a0 - 0.12, c, zb), A(a1 + 0.12, c, zb));
+        }
+        if (L.temp) { const sep = Math.max(L.temp.sep || 0.25, 0.1), zt = L.aligerada ? z - 0.025 : z - 0.03 - L.temp.dbmm / 2000; for (let a = a0 - 0.12 + sep / 2; a < a1 + 0.12; a += sep) segA(ot.p, A(a, c0, zt), A(a, c1, zt)); }
+      }
+    }
+  } catch (e) { console.error(e); }
   return [...out.values()];
 }
 function pintarAcero() {
@@ -5221,7 +5268,7 @@ function pintarAcero() {
     MD.ace = []; MD.diam = new Set(); const mats = {}, M = (hex) => mats[hex] || (mats[hex] = new THREE.LineBasicMaterial({ color: hex })), mk = (arr, hex, key, t, st, hook) => {
       if (!arr.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
       const obj = new THREE.LineSegments(g, M(hex)); obj.renderOrder = hook ? 7 : 6; MD.grupo.add(obj); MD.ace.push({ obj, key, t, st }); };
-    try { for (const o of geoAcero()) { MD.diam.add(o.mm); mk(o.p, colDia(o.mm), o.key, o.t, o.st, false); mk(o.h, 0xffd60a, o.key, o.t, o.st, true); } }
+    try { for (const o of geoAcero()) { if (o.mm > 0) MD.diam.add(o.mm); mk(o.p, o.mm > 0 ? colDia(o.mm) : 0x8a8f98, o.key, o.t, o.st, false); mk(o.h, 0xffd60a, o.key, o.t, o.st, true); } }
     catch (e) { console.error(e); aviso('No se pudo dibujar el acero: ' + e.message); }
   }
   const sel = MD.sel && MD.data.find((e) => e.t === MD.sel.t && e.un === MD.sel.un), solo = sel && MD.aceMod === 'sel', kSel = sel ? (sel.t === 'vcm' ? 'VC:' + sel.key : sel.key) : null;
