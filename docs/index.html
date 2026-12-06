@@ -5362,8 +5362,11 @@ function construirLosasDet() {
       if (r.poly) {   // pieza irregular: viguetas y ladrillos recortados al contorno
         const pa = (p) => (dirY ? p[1] : p[0]), pc = (p) => (dirY ? p[0] : p[1]);
         const cmin = Math.min(...r.poly.map(pc)), cmax = Math.max(...r.poly.map(pc)); if (cmax - cmin < 0.3) continue;
-        const tri = THREE.ShapeUtils.triangulateShape(r.poly.map((p) => new THREE.Vector2(p[0], p[1])), []), pos = [];
-        for (const t of tri) for (const k of t) pos.push(r.poly[k][0], z, -r.poly[k][1]);
+        const cont = []; for (const p of r.poly) { const q = cont[cont.length - 1]; if (!q || Math.hypot(q.x - p[0], q.y - p[1]) > 1e-4) cont.push(new THREE.Vector2(p[0], p[1])); }
+        if (cont.length > 2 && Math.hypot(cont[0].x - cont[cont.length - 1].x, cont[0].y - cont[cont.length - 1].y) < 1e-4) cont.pop();
+        const cpy = cont.map((q) => q.clone()); let tri = []; try { tri = THREE.ShapeUtils.triangulateShape(cpy, []); } catch (e) { tri = []; }
+        if (!tri.length && cont.length >= 3) for (let k = 1; k + 1 < cont.length; k++) tri.push([0, k, k + 1]);   // abanico si falla (contornos convexos)
+        const pos = []; for (const t of tri) for (const k of t) pos.push(cont[k].x, z, -cont[k].y);
         if (pos.length) { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.computeVertexNormals(); const mm = new THREE.Mesh(gg, mTop); g.add(mm); }
         const lp = []; for (let i = 0; i < r.poly.length; i++) { const a = r.poly[i], b = r.poly[(i + 1) % r.poly.length]; lp.push(a[0], z, -a[1], b[0], z, -b[1], a[0], z - h, -a[1], b[0], z - h, -b[1]); }
         const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); g.add(new THREE.LineSegments(lg, mOut));
