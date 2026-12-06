@@ -4582,6 +4582,7 @@ function vcEfectiva(v) {
 function guardarZP() {
   if (!ZP.cur || !ZP.ctl?.structResults) return;
   const res = resumenZP(), k = ZP.cur.c1;
+  const prevZ = S.zd[k]; if (prevZ?.c2 && (prevZ.c2 !== ZP.cur.c2 || ZP.cur.tipo === 'aislada')) { const zz = S.R.zapatas.find((z) => z.key === prevZ.c2); if (zz && !S.zd[zz.key]) delete zz.okZP; }
   S.zd[k] = { tipo: ZP.cur.tipo, c2: ZP.cur.c2, data: clon(ZP.ctl.data), res };
   for (const z of S.R.zapatas) { if (z.key === k || (ZP.cur.tipo !== 'aislada' && z.key === ZP.cur.c2)) z.okZP = res.ok; }
   S.R.vcim = (S.vcBase || []).map(vcEfectiva);
@@ -5056,32 +5057,58 @@ function aplicarEn(mod, g, c) {
   S.ov.vigas[g.key] = { ...(S.ov.vigas[g.key] || {}), tor: c.D.tipoTorsion === 'compatibilidad' ? 'compat' : 'equil' }; S.vd[g.key] = clon(D);
   const i = S.R.vigas.findIndex((x) => x.key === g.key); S.R.vigas[i] = disViga(g, {}); return S.R.vigas[i].ok;
 }
+function devFalla(o) { const f = (x, d) => { if (!x || typeof x !== 'object' || d > 4) return false; for (const k in x) { const v = x[k]; if (v === false && /^pass_ld/.test(k)) return true; if (v && typeof v === 'object' && f(v, d + 1)) return true; } return false; }; return f(o.structResults?.development, 0); }
 function solucionesZapata(r) {
   const o = ZP.ctl, cur = ZP.cur, base = { c1: cur.c1, tipo: cur.tipo, c2: cur.c2, data: clon(o.data) }, K0 = kpisZP(), cands = [];
   const malo = (re) => K0.some((k) => !k.ok && re.test(k.t));
-  const evalC = (titulo, detalle, fn, tipo = base.tipo, c2 = base.c2, predim) => {
+  const evalC = (titulo, detalle, fn, tipo = base.tipo, c2 = base.c2, predim, auto) => {
     try {
       let data;
       if (tipo === base.tipo && c2 === base.c2) data = clon(base.data);
       else { const p = datosZP(base.c1, tipo, c2); o.data = mezclar(clon(ZP.mod.DEFAULT_FOOTING_DATA), p.data); o.data.foundation.has_soil_study = base.data.foundation.has_soil_study; if (p.predim) { try { o['predimension' + p.predim](); } catch (e) {} } data = clon(o.data); }
       o.data = data; if (predim) { try { o[predim](); } catch (e) {} }
       if (fn) fn(o.data);
-      o.recalculateAndRender(); const res = resumenZP(), K = kpisZP(), d2 = clon(o.data);
-      cands.push({ titulo, detalle, ok: res.ok, tipo, c2, zdata: d2, info: `${res.dims} m · ${fx(res.kg, 0)} kg de acero`, quedan: K.filter((k) => !k.ok).map((k) => k.t) });
+      o.recalculateAndRender();
+      if (auto && tipo === 'combinada') { // centra la zapata en la resultante de servicio (gravedad) para quitar la excentricidad longitudinal
+        const c = o.data.combined, P1 = (+c.P1d || 0) + (+c.P1l || 0), P2 = (+c.P2d || 0) + (+c.P2l || 0), xR = (+c.a1) + (+c.s) * P2 / Math.max(P1 + P2, 1e-6), Lmin = (+c.a1) + (+c.s) + (+c.col2_L) / 2;
+        c.L = +Math.max(2 * xR, Lmin + 0.05, 1).toFixed(2); o.recalculateAndRender();
+      }
+      if (auto) { // crece planta si falla presión/excentricidad y peralte si falla corte/punzonamiento, hasta que cumpla
+        const tt = o.data.footing_type, ky = tt === 'isolated' || tt === 'aislada' ? 'isolated' : tt === 'combinada' ? 'combined' : tt === 'conectada' ? 'connected' : tt;
+        const cp = tt === 'conectada' ? ['L1', 'B1', 'L2', 'B2'] : ['L', 'B'], hh = tt === 'conectada' ? ['h1', 'h2'] : ['h'];
+        for (let it = 0; it < 45; it++) {
+          const K = kpisZP(), dv = devFalla(o), mal = (re) => K.some((k) => !k.ok && re.test(k.t)); if (!K.some((k) => !k.ok) && !dv && o.structResults?.pass_all_structural !== false) break;
+          let cambio = false;
+          if (mal(/Presión|Excentricidad/)) { cp.forEach((c) => { if (tt === 'combinada' && c === 'L' && !mal(/Presión/)) return; if (tt === 'combinada' && c === 'L') { o.data.combined.a1 = +((+o.data.combined.a1) + 0.05).toFixed(3); o.data[ky].L = +((+o.data[ky].L) + 0.1).toFixed(3); return; } o.data[ky][c] = +((+o.data[ky][c] || 0) + 0.1).toFixed(3); }); cambio = true; }
+          if (dv && !mal(/Presión|Excentricidad/) && tt === 'combinada') { o.data.combined.a1 = +((+o.data.combined.a1) + 0.05).toFixed(3); o.data.combined.L = +((+o.data.combined.L) + 0.1).toFixed(3); cambio = true; }
+          else if (dv && !mal(/Presión|Excentricidad/)) { cp.forEach((c) => { if (c.startsWith('B') && tt !== 'aislada') return; o.data[ky][c] = +((+o.data[ky][c] || 0) + 0.1).toFixed(3); }); cambio = true; }
+          if (mal(/Corte|Punz|viga|Flexi|Acero/i)) { hh.forEach((c) => { o.data[ky][c] = +((+o.data[ky][c] || 0) + 0.05).toFixed(3); }); cambio = true; }
+          if (!cambio) break; o.recalculateAndRender();
+        }
+      }
+      const res = resumenZP(), K = kpisZP(), d2 = clon(o.data);
+      cands.push({ titulo, detalle, ok: res.ok, tipo, c2, zdata: d2, info: `${res.dims} m · ${fx(res.kg, 0)} kg de acero`, quedan: [...K.filter((k) => !k.ok).map((k) => k.t), ...(devFalla(o) ? ['Longitud de desarrollo del acero'] : [])] });
     } catch (e) { console.error(e); }
   };
   const t = base.tipo, key = t === 'aislada' ? 'isolated' : t === 'combinada' ? 'combined' : 'connected';
   const dim = (campos, dv) => (d) => campos.forEach((c) => { d[key][c] = +((+d[key][c] || 0) + dv).toFixed(3); });
   const L = t === 'conectada' ? ['L1', 'B1', 'L2', 'B2'] : ['L', 'B'], Hs = t === 'conectada' ? ['h1', 'h2'] : ['h'];
-  evalC('Predimensionar con el motor de ZapatasPro', 'Vuelve a proponer dimensiones y peralte con las cargas actuales.', null, base.tipo, base.c2, 'predimension' + { aislada: 'Isolated', combinada: 'Combined', conectada: 'Connected' }[t]);
+  evalC('Predimensionar y ajustar dimensiones', 'Parte del predimensionado de ZapatasPro y agranda planta y peralte hasta que cumpla.', null, base.tipo, base.c2, 'predimension' + { aislada: 'Isolated', combinada: 'Combined', conectada: 'Connected' }[t], true);
   if (malo(/Presión|Excentricidad/) || !K0.some((k) => !k.ok)) {
     for (const dv of [0.1, 0.2, 0.3]) evalC(`Agrandar la zapata ${dv * 100} cm por lado en planta`, 'Más área de apoyo: baja la presión y mejora la excentricidad.', dim(L, dv));
     if (t !== 'conectada') { evalC('Alargar solo en X (+0.30 m)', 'Útil si la excentricidad o la presión mandan en la dirección X.', dim(['L'], 0.3)); evalC('Ensanchar solo en Y (+0.30 m)', 'Útil si manda la dirección Y.', dim(['B'], 0.3)); }
   }
   if (malo(/Corte|Punz|viga/i)) for (const dv of [0.05, 0.10, 0.15]) evalC(`Peralte +${dv * 100} cm`, 'Más peralte: sube el corte y el punzonamiento que resiste el concreto.', dim(Hs, dv));
   if (t === 'conectada' && malo(/viga|positiva|Fuerza/i)) evalC('Zapata exterior 20 cm más larga', 'Un mayor largo L1 reduce la excentricidad de la columna de borde.', dim(['L1'], 0.2));
-  if (t !== 'combinada') { const c2 = sugerir(S.R.zapatas.find((z) => z.key === base.c1), 'combinada'); if (c2 && c2 !== base.c1) evalC(`Combinada con ${S.R.zapatas.find((z) => z.key === c2)?.lab || c2}`, 'Una sola zapata bajo dos columnas: la resultante cae más centrada.', null, 'combinada', c2); }
-  if (t !== 'conectada') { const c2 = sugerir(S.R.zapatas.find((z) => z.key === base.c1), 'conectada'); if (c2 && c2 !== base.c1) evalC(`Conectada con ${S.R.zapatas.find((z) => z.key === c2)?.lab || c2}`, 'La zapata exterior se une a una interior con una viga de conexión que equilibra el momento.', null, 'conectada', c2); }
+  const r1 = S.R.zapatas.find((z) => z.key === base.c1), p1 = S.geo.P[base.c1];
+  const vecinos = (tipo) => { // columnas alineadas (mismo eje X o Y), de la más cercana a la más lejana; la sugerida primero
+    const v = []; if (p1) for (const z of S.R.zapatas) { const q = S.geo.P[z.key]; if (!q || z.key === base.c1) continue; if (Math.abs(q.x - p1.x) > 0.05 && Math.abs(q.y - p1.y) > 0.05) continue; v.push([Math.hypot(q.x - p1.x, q.y - p1.y), z.key]); }
+    v.sort((a, b) => a[0] - b[0]); const out = v.slice(0, 3).map((a) => a[1]), sg = sugerir(r1, tipo); if (sg && sg !== base.c1 && !out.includes(sg)) out.unshift(sg); return out;
+  };
+  for (const tp of ['combinada', 'conectada']) {
+    if (t === tp) continue;
+    for (const c2 of vecinos(tp)) { const z2 = S.R.zapatas.find((z) => z.key === c2); evalC(`${tp === 'combinada' ? 'Combinada' : 'Conectada'} con ${z2?.lab || c2}`, tp === 'combinada' ? 'Una sola zapata bajo dos columnas: la resultante cae más centrada. Dimensiones ajustadas hasta que cumpla.' : 'La zapata exterior se une a una interior con una viga de conexión que equilibra el momento. Dimensiones ajustadas hasta que cumpla.', null, tp, c2, undefined, true); }
+  }
   o.data = clon(base.data); o.recalculateAndRender();
   const pl = calcPlatea();
   if (pl) cands.push({ titulo: 'Platea de cimentación bajo todas las columnas', detalle: 'Una sola losa de cimentación: reparte las cargas y absorbe diferencias entre columnas. Cuesta más concreto, pero evita zapatas que se tocan o se traslapan.', ok: pl.ok, platea: true, info: `${fx(pl.Lx)} × ${fx(pl.Ly)} m · h ${fx(pl.h)} m · Ø${pl.aX.id}" @ ${m2s(pl.aX.s)} (X) / @ ${m2s(pl.aY.s)} (Y) · ${fx(pl.kg, 0)} kg`, quedan: pl.ok ? [] : ['Revisa presión, punzonamiento o corte'] });
@@ -5095,7 +5122,7 @@ function abrirSoluciones(mod, key) {
   else if (mod === 'vigas') { fallas = r.R.avisos.filter((a) => !/Ln\/h/.test(a)); cands = solucionesViga(r); }
   else if (mod === 'zapatas') { fallas = kpisZP().filter((k) => !k.ok).map((k) => `${k.t}: ${k.v} (${k.r})`); cands = solucionesZapata(r); }
   else { fallas = [r.rmax > 1 && `Flexocompresión en el plano (ratio ${fx(r.rmax)})`, !r.okV && 'Cortante mayor que el máximo de la sección'].filter(Boolean); cands = solucionesMuro(r); }
-  cands.sort((a, b) => b.ok - a.ok);
+  cands.sort((a, b) => (b.ok - a.ok) || ((a.platea ? 1 : 0) - (b.platea ? 1 : 0)));
   const gem = mod === 'muros' || mod === 'zapatas' ? [] : gemelos(mod, r);
   const nombre = { columnas: 'Columna', vigas: 'Viga', muros: 'Placa', zapatas: 'Zapata' }[mod];
   const m = document.createElement('div'); m.className = 'solm';
