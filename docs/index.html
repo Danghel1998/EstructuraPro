@@ -5343,6 +5343,7 @@ function construirLosasDet() {
   const mCon = new THREE.MeshLambertMaterial({ color: 0xcfcbc2, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const mLad = new THREE.MeshLambertMaterial({ color: 0xa65f4b, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const mTop = new THREE.MeshLambertMaterial({ color: 0xd8d5cd, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+  const mTopP = new THREE.MeshBasicMaterial({ color: 0xdcd9d1, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide });
   const unit = new THREE.BoxGeometry(1, 1, 1), ed = new THREE.EdgesGeometry(unit).attributes.position.array, mOut = new THREE.LineBasicMaterial({ color: 0x20242b, transparent: true, opacity: 0.85 });
   const inst = (list, mat, grp, lineas) => {
     if (!list.length) return; const im = new THREE.InstancedMesh(unit, mat, list.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), pos = [];
@@ -5367,7 +5368,7 @@ function construirLosasDet() {
         const cpy = cont.map((q) => q.clone()); let tri = []; try { tri = THREE.ShapeUtils.triangulateShape(cpy, []); } catch (e) { tri = []; }
         if (!tri.length && cont.length >= 3) for (let k = 1; k + 1 < cont.length; k++) tri.push([0, k, k + 1]);   // abanico si falla (contornos convexos)
         const pos = []; for (const t of tri) for (const k of t) pos.push(cont[k].x, z, -cont[k].y);
-        if (pos.length) { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.computeVertexNormals(); const mm = new THREE.Mesh(gg, mTop); g.add(mm); }
+        if (pos.length) { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((v, i) => (i % 3 === 1 ? 1 : 0)), 3)); const tm = new THREE.Mesh(gg, mTopP); tm.renderOrder = 3; g.add(tm); }
         const lp = []; for (let i = 0; i < r.poly.length; i++) { const a = r.poly[i], b = r.poly[(i + 1) % r.poly.length]; lp.push(a[0], z, -a[1], b[0], z, -b[1], a[0], z - h, -a[1], b[0], z - h, -b[1]); }
         const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); g.add(new THREE.LineSegments(lg, mOut));
         const franja = (cA, cB, zb, zt) => { for (const [s, e] of intervalosPol(r.poly, dirY, (cA + cB) / 2)) if (e - s > 0.02) mac.push(caja(dirY, s, e, cA, cB, zb, zt)); };
