@@ -67,7 +67,7 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
 <div id="menubar">
   <div class="mn"><button>Archivo</button><div class="mnl"><label for="fxls">Cargar Excel de ETABS…</label><button data-act="demo">Modelo de ejemplo</button><hr><button data-act="aproy">Abrir proyecto…</button><button data-act="gproy">Guardar proyecto</button><hr><button data-act="ejes">Ejes de la cuadrícula…</button><hr><button data-act="memoria">Memoria de cálculo</button></div></div>
   <div class="mn"><button>ETABS</button><div class="mnl"><button data-act="live">Leer de ETABS en vivo</button><button data-act="par">Asignar casos de carga</button></div></div>
-  <div class="mn"><button>AutoCAD</button><div class="mnl"><button data-act="cad1">Dibujar elemento actual</button><button data-act="cadall">Dibujar todos (vigas del piso / zapatas)</button><button data-act="cadnew">Dibujar en un dibujo nuevo</button><hr><button data-act="cadvivo">Activar o quitar dibujo en vivo</button></div></div>
+  <div class="mn"><button>AutoCAD</button><div class="mnl"><button data-act="cad1">Dibujar elemento actual</button><button data-act="cadall">Dibujar todos (vigas del piso / zapatas)</button><button data-act="cadnew">Dibujar en un dibujo nuevo</button><hr><button data-act="rotulo">Rótulo del plano…</button><hr><button data-act="cadvivo">Activar o quitar dibujo en vivo</button></div></div>
   <div class="mn"><button>Ver</button><div class="mnl"><button data-act="m3d">Vista 3D al costado</button><button data-act="noche" id="bNoche">Modo noche</button></div></div>
   <span class="sp"></span><span class="mtit" id="guardEst" style="margin-right:12px"></span><span class="mtit">EstructuraPro · Diseño E.060 desde ETABS</span>
 </div>
@@ -3417,9 +3417,9 @@ function ejesVista(autoX, autoY) {
 const m2s = (cm) => (cm / 100).toFixed(2);
 
 const CFG0 = { fc: 210, fy: 4200, sistema: 'muros', qadm: 1.5, fsis: 1.3, fz: 0.08, rec: 4, apoyo: 0.30, hViga: 0.50, hPiso: 3.0, R: 6, cruzados: true, dbZap: '5/8', hzMin: 0.50, colDef: '30x50', dbVC: '3/4', lind: '', Df: 1.50, torsion: 'compat' };
-const S = { T: {}, fuente: '', casos: [], mapa: {}, cfg: { ...CFG0 }, geo: { P: {}, V: {}, C: {} }, R: { zapatas: [], vcim: [], columnas: [], muros: [], vigas: [] }, ov: { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }, sel: {}, piso: {}, losa: null, esc: null, ejes: { x: [], y: [] } };
-try { const s = JSON.parse(localStorage.getItem('epro') || '{}'); Object.assign(S.cfg, s.cfg || {}); if (!s.cfg || !('lind' in s.cfg)) S.cfg.lind = 'x0'; S.mapaGuardado = s.mapa || {}; S.losa = s.losa || null; S.esc = s.esc || null; } catch (e) { S.mapaGuardado = {}; }
-const guardar = () => { try { localStorage.setItem('epro', JSON.stringify({ cfg: S.cfg, mapa: S.mapa, losa: S.losa, esc: S.esc })); } catch (e) {} };
+const S = { T: {}, fuente: '', casos: [], mapa: {}, cfg: { ...CFG0 }, geo: { P: {}, V: {}, C: {} }, R: { zapatas: [], vcim: [], columnas: [], muros: [], vigas: [] }, ov: { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }, sel: {}, piso: {}, losa: null, esc: null, ejes: { x: [], y: [] }, rot: {} };
+try { const s = JSON.parse(localStorage.getItem('epro') || '{}'); Object.assign(S.cfg, s.cfg || {}); if (!s.cfg || !('lind' in s.cfg)) S.cfg.lind = 'x0'; S.mapaGuardado = s.mapa || {}; S.losa = s.losa || null; S.esc = s.esc || null; S.rot = s.rot || {}; } catch (e) { S.mapaGuardado = {}; }
+const guardar = () => { try { localStorage.setItem('epro', JSON.stringify({ cfg: S.cfg, mapa: S.mapa, losa: S.losa, esc: S.esc, rot: S.rot })); } catch (e) {} };
 function logLinea(t, cls = '') {
   const c = document.getElementById('logtxt'); if (!c || !t) return;
   const h = new Date().toTimeString().slice(0, 8), d = document.createElement('div'); d.className = cls;
@@ -3980,7 +3980,7 @@ function recalcular() {
 function recalcCim() { try { const c = procCimentacion(); S.R.zapatas = c.zap; S.vcBase = c.vc; S.R.vcim = c.vc.map(vcEfectiva); for (const z of S.R.zapatas) { const zd = S.zd?.[z.key]; if (zd) z.okZP = zd.res.ok; } for (const zd of Object.values(S.zd || {})) if (zd.tipo !== 'aislada') { const z = S.R.zapatas.find((x) => x.key === zd.c2); if (z) z.okZP = zd.res.ok; } } catch (err) { console.error(err); S.R.zapatas = []; S.R.vcim = []; aviso('Error al procesar la cimentación: ' + err.message); } }
 function cargar(T, fuente, P) {
   S.T = T; S.fuente = fuente; S.zd = {}; ZP.cur = null; S.vd = {}; S.cd = {}; S.ov = { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }; S.sel = {}; S.piso = {}; if (!P) S.ejes = { x: [], y: [] };
-  if (P) { S.mapaGuardado = P.mapa || S.mapaGuardado; Object.assign(S.cfg, P.cfg || {}); S.zd = P.zd || {}; S.vd = P.vd || {}; S.cd = P.cd || {}; Object.assign(S.ov, P.ov || {}); S.sel = P.sel || {}; S.piso = P.piso || {}; S.losa = P.losa || S.losa; S.esc = P.esc || S.esc; S.ejes = P.ejes || { x: [], y: [] }; }
+  if (P) { S.mapaGuardado = P.mapa || S.mapaGuardado; Object.assign(S.cfg, P.cfg || {}); if (P.rot) S.rot = P.rot; S.zd = P.zd || {}; S.vd = P.vd || {}; S.cd = P.cd || {}; Object.assign(S.ov, P.ov || {}); S.sel = P.sel || {}; S.piso = P.piso || {}; S.losa = P.losa || S.losa; S.esc = P.esc || S.esc; S.ejes = P.ejes || { x: [], y: [] }; }
   detectarCasos(); recalcular();
   const nt = Object.keys(TNOM).filter((id) => tabla(id)).length;
   $('#src').textContent = `${fuente} · ${nt} tablas reconocidas · ${S.casos.length} casos`;
@@ -4359,7 +4359,7 @@ document.addEventListener('click', (e) => {
   $$('.mn').forEach((m) => m.classList.remove('on'));
   const a = it.dataset.act;
   if (a === 'demo') $('#bDemo').click(); else if (a === 'live') $('#bLive').click(); else if (a === 'm3d') $('#bModelo').click(); else if (a === 'noche') modoNoche(!document.body.classList.contains('noche'));
-  else if (a === 'gproy') guardarProyecto(); else if (a === 'aproy') $('#fepro').click(); else if (a === 'ejes') abrirEjes();
+  else if (a === 'gproy') guardarProyecto(); else if (a === 'aproy') $('#fepro').click(); else if (a === 'ejes') abrirEjes(); else if (a === 'rotulo') abrirRotulo();
   else if (a === 'memoria') location.hash = 'memoria'; else if (a === 'par') izqTab('par');
   else if (a === 'cad1') $('#cadUno').click(); else if (a === 'cadall') $('#cadTodos').click(); else if (a === 'cadnew') $('#cadNuevo').click(); else if (a === 'cadvivo') { const c = $('#cadVivo'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
 });
@@ -5126,6 +5126,7 @@ function errorModelo(e) { if (!MD.listo) { $('#m3d').textContent = /webgl/i.test
 function construirModelo() {
   const { L, nW, nF } = elementosModelo(); MD.data = L; MD.nW = nW; MD.nF = nF;
   if (MD.ace) { for (const o of MD.ace) { MD.grupo.remove(o.obj); o.obj.geometry.dispose(); } MD.ace = null; }
+  if (MD.losaG) { MD.grupo.remove(MD.losaG); MD.losaG.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); } MD.losaG = undefined; MD.losaDet = false; MD._losaIntento = false;
   for (const o of MD.objs) { o.geometry.dispose(); o.children.forEach((c) => c.geometry.dispose()); MD.grupo.remove(o); } MD.objs = [];
   for (const el of L) {
     let m; try {
@@ -5273,6 +5274,49 @@ function geoAcero() {
   } catch (e) { console.error(e); }
   return [...out.values()];
 }
+// ---- losa aligerada en 3D como en las láminas: viguetas, ladrillo de techo 30×30, losa de 5 cm, acero ----
+function construirLosasDet() {
+  if (MD.losaG) { MD.grupo.remove(MD.losaG); MD.losaG.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); MD.losaG = null; }
+  MD.losaDet = false;
+  let LS; try { LS = revitLosas()?.losas || []; } catch (e) { console.error(e); return; }
+  const G = new THREE.Group(); G.userData.det = true;
+  const mCon = new THREE.MeshLambertMaterial({ color: 0xcfcbc2, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const mLad = new THREE.MeshLambertMaterial({ color: 0xa65f4b, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const mTop = new THREE.MeshLambertMaterial({ color: 0xd8d5cd, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+  const unit = new THREE.BoxGeometry(1, 1, 1), ed = new THREE.EdgesGeometry(unit).attributes.position.array, mOut = new THREE.LineBasicMaterial({ color: 0x20242b, transparent: true, opacity: 0.85 });
+  const inst = (list, mat, grp, lineas) => {
+    if (!list.length) return; const im = new THREE.InstancedMesh(unit, mat, list.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), pos = [];
+    list.forEach((b, i) => { M.compose(new THREE.Vector3(b.cx, b.cz, -b.cy), Q, new THREE.Vector3(b.sx, b.sz, b.sy)); im.setMatrixAt(i, M);
+      if (lineas) for (let k = 0; k < ed.length; k += 3) pos.push(b.cx + ed[k] * b.sx, b.cz + ed[k + 1] * b.sz, -b.cy + ed[k + 2] * b.sy); });
+    im.instanceMatrix.needsUpdate = true; grp.add(im);
+    if (lineas) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); grp.add(new THREE.LineSegments(g, mOut)); }
+  };
+  for (const L of LS) {
+    if (!L.aligerada) continue;
+    const ins = (L.bViga ?? 0.25) / 2, dirY = L.dir === 'y', h = L.h, z = L.z, hr = h - 0.05, bw = 0.10, paso = 0.40, ladr = 0.30;
+    const rects = (L.panos || []).length ? L.panos.map((q) => ({ x0: q.x0 + ins, x1: q.x1 - ins, y0: q.y0 + ins, y1: q.y1 - ins })) : [{ x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1 }];
+    const g = new THREE.Group(); g.userData.st = L.story; const vig = [], lad = [], mac = [], top = [];
+    // caja: a = eje de las viguetas (0 = x, 1 = y); a0..a1 a lo largo, c0..c1 a lo ancho
+    const caja = (dy, a0, a1, c0, c1, zb, zt) => { const A = (a0 + a1) / 2, C = (c0 + c1) / 2, la = a1 - a0, lc = c1 - c0; return dy ? { cx: C, cy: A, cz: (zb + zt) / 2, sx: lc, sy: la, sz: zt - zb } : { cx: A, cy: C, cz: (zb + zt) / 2, sx: la, sy: lc, sz: zt - zb }; };
+    for (const r of rects) {
+      const c0 = dirY ? r.x0 : r.y0, c1 = dirY ? r.x1 : r.y1, A0 = dirY ? r.y0 : r.x0, A1 = dirY ? r.y1 : r.x1, a0 = A0 + 0.15, a1 = A1 - 0.15;
+      if (c1 - c0 < 0.3 || a1 - a0 < 0.3) continue;
+      top.push(caja(dirY, A0, A1, c0, c1, z - 0.05, z));
+      mac.push(caja(dirY, A0, a0, c0, c1, z - h, z - 0.05), caja(dirY, a1, A1, c0, c1, z - h, z - 0.05), caja(dirY, a0, a1, c0, c0 + 0.15, z - h, z - 0.05), caja(dirY, a0, a1, c1 - 0.15, c1, z - h, z - 0.05));
+      const nv = Math.max(2, Math.floor((c1 - c0 - 0.3 - bw) / paso) + 1), cs = []; for (let i = 0; i < nv; i++) { const c = c0 + 0.15 + bw / 2 + i * paso; if (c <= c1 - 0.15) cs.push(c); }
+      cs.forEach((c) => vig.push(caja(dirY, a0, a1, c - bw / 2, c + bw / 2, z - h, z - 0.05)));
+      for (let i = 0; i + 1 < cs.length; i++) { const cl = cs[i] + bw / 2, cr = cs[i + 1] - bw / 2; if (cr - cl < 0.05) continue; for (let a = a0; a < a1 - 1e-6; a += ladr) lad.push(caja(dirY, a, Math.min(a + ladr, a1), cl, cr, z - h, z - 0.05)); }
+    }
+    inst(vig.concat(mac), mCon, g, true); inst(lad, mLad, g, true); inst(top, mTop, g, false); G.add(g);
+  }
+  if (G.children.length) { MD.losaG = G; MD.losaDet = true; MD.grupo.add(G); }
+}
+function pintarLosasDet() {
+  if (!MD.listo || !MD.data) return;
+  if (!MD._losaIntento) { MD._losaIntento = true; construirLosasDet(); }
+  if (!MD.losaG) return;
+  for (const g of MD.losaG.children) g.visible = !!MD.ver.los && (!MD.piso || g.userData.st === MD.piso);
+}
 function pintarAcero() {
   if (!MD.listo || !MD.data) return;
   const leg = $('#mAceLeg');
@@ -5296,8 +5340,9 @@ function pintarModelo(soloColor) {
   const C = { ok: colorCSS('--ok'), bad: colorCSS('--bad'), sup: colorCSS('--warn'), nd: new THREE.Color('#9aa2ab'), sel: colorCSS('--sel') };
   const secs = {}; let ns = 0;
   const selEl = MD.sel && MD.data.find((e) => e.t === MD.sel.t && e.un === MD.sel.un), atenuar = MD.ver.ate && selEl;
+  try { pintarLosasDet(); } catch (e) { console.error(e); }
   for (const el of MD.data) {
-    const vis = MD.ver[el.t] && (!MD.piso || el.st === MD.piso);
+    const vis = MD.ver[el.t] && (!MD.piso || el.st === MD.piso) && !(el.t === 'los' && MD.losaDet);
     el.mesh.visible = vis;
     const sn = el.t + ':' + (el.sec?.n || '—') + (el.t === 'mur' ? ` (${el.sec.b} cm)` : ''); if (!(sn in secs)) secs[sn] = { c: new THREE.Color(PAL[ns++ % PAL.length]), n: 0 }; if (vis) secs[sn].n++;
     const esSel = MD.sel && MD.sel.t === el.t && MD.sel.un === el.un;
@@ -5315,6 +5360,7 @@ function pintarModelo(soloColor) {
     ? [['ok', 'Cumple'], ['bad', 'Revisar'], ['sup', 'Sección no reconocida'], ['nd', 'Sin diseño']].map(([k, t]) => `<span><i style="background:#${C[k].getHexString()}"></i>${t}</span>`).join('')
     : Object.entries(secs).filter(([, v]) => v.n).map(([k, v]) => `<span><i style="background:#${v.c.getHexString()}"></i>${esc(k.split(':')[1])} <small class="mute">${{ col: 'col', vig: 'viga', mur: 'muro', los: 'losa', zap: 'zap', vcm: 'vc' }[k.split(':')[0]]} ×${v.n}</small></span>`).join('');
   $('#mLeg').innerHTML = `<div class="mcnt">${cnt('col')} columnas · ${cnt('vig')} vigas · ${cnt('mur')} paños de muro · ${cnt('zap')} zapatas · ${cnt('vcm')} vigas de cimentación${sup ? ` · <b class="warn">${sup} con sección no reconocida</b>` : ''}${!MD.nW && S.R.muros.length ? '<br><small class="mute">Los muros no se dibujan: falta la tabla «Wall Object Connectivity».</small>' : ''}</div>${leg}`;
+  try { pintarLosasDet(); } catch (e) { console.error(e); }
   try { pintarAcero(); } catch (e) { console.error(e); }
   if (!soloColor) encuadrar();
 }
@@ -5444,15 +5490,24 @@ const achurar = (x, y, w, h, s = 0.08) => { // achurado a 45° dentro del rectá
   const E = []; for (let k = -h; k < w; k += s) { const a = [x + Math.max(k, 0), y + Math.max(-k, 0)], t2 = Math.min(w - Math.max(k, 0), h - Math.max(-k, 0)); if (t2 > 0.005) E.push(cL(a, [a[0] + t2, a[1] + t2], 'EST-ACHURADO')); }
   return E;
 };
-function marco(E, x0, y0, x1, y1, titulo, escala) { // marco y cajetín al pie a la derecha
-  const m = 0.6; x0 -= m; y0 -= m + 3.2; x1 += m; y1 += m;
-  const W = Math.max(x1 - x0, 12), cx = x0 + W - 10;
-  E.push(cRect(x0, y0, W, y1 - y0, 'EST-MARCO'), cRect(cx, y0, 10, 3.2, 'EST-MARCO'));
-  [0.8, 1.6, 2.4].forEach((d) => E.push(cL([cx, y0 + d], [cx + 10, y0 + d], 'EST-MARCO')));
-  E.push(cL([cx + 6, y0], [cx + 6, y0 + 1.6], 'EST-MARCO'));
-  const proy = (S.fuente || 'Proyecto').replace(/^ETABS en vivo · /, '').replace(/\.EDB$/i, '');
-  E.push(cT([cx + 0.2, y0 + 2.65], `PROYECTO: ${proy}`, 0.2, 'l', 'EST-TITULOS'), cT([cx + 0.2, y0 + 1.85], `PLANO: ${titulo}`, 0.2, 'l', 'EST-TITULOS'));
-  E.push(cT([cx + 0.2, y0 + 1.05], 'DISEÑO: Ing. Dan Oliden', 0.15), cT([cx + 6.2, y0 + 1.05], `ESCALA: ${escala}`, 0.15), cT([cx + 0.2, y0 + 0.25], `f'c = ${S.cfg.fc} kg/cm²   fy = ${S.cfg.fy} kg/cm²   E.060 / E.030`, 0.15), cT([cx + 6.2, y0 + 0.25], `FECHA: ${new Date().toLocaleDateString('es-PE')}`, 0.15));
+function marco(E, x0, y0, x1, y1, titulo, escala, lam = 'E-01') { // marco y cajetín (rótulo) al pie a la derecha, como en las láminas de obra
+  const R = S.rot || {}, m = 0.6, cw = 13.5, ch = 5.6; x0 -= m; y0 -= m + ch; x1 += m; y1 += m;
+  const W = Math.max(x1 - x0, cw + 2), cx = x0 + W - cw, top = y0 + ch, M = 'EST-MARCO', T = 'EST-TITULOS';
+  const proy = R.proyecto || (S.fuente || 'Proyecto').replace(/^ETABS en vivo · /, '').replace(/\.EDB$/i, '');
+  E.push(cRect(x0, y0, W, y1 - y0, M), cRect(cx, y0, cw, ch, M));
+  const hl = (y, a = 0, b = cw) => E.push(cL([cx + a, y], [cx + b, y], M)), vl = (x, ya, yb) => E.push(cL([cx + x, ya], [cx + x, yb], M)), lb = (x, y, t) => E.push(cT([cx + x, y], t, 0.11, 'l'));
+  hl(top - 1.0); hl(top - 1.9); hl(top - 3.0);
+  lb(0.15, top - 0.2, 'PROYECTO:'); E.push(cT([cx + cw / 2, top - 0.72], String(proy).toUpperCase(), 0.28, 'c', T));
+  lb(0.15, top - 1.1, 'PROPIETARIO:'); E.push(cT([cx + cw / 2, top - 1.6], R.propietario || '', 0.2, 'c'));
+  const cs = [3.2, 2.6, 2.4, 2.4, 2.9]; let xa = 0; const nm = ['UBICACIÓN:', 'DEPARTAMENTO', 'PROVINCIA', 'DISTRITO', 'CENTRO POBLADO:'], vv = [R.ubicacion, R.depto, R.prov, R.dist, R.centro];
+  cs.forEach((w, i) => { if (i) vl(xa, top - 3.0, top - 1.9); lb(xa + 0.1, top - 2.05, nm[i]); E.push(cT([cx + xa + w / 2, top - 2.65], vv[i] || '', 0.15, 'c')); xa += w; });
+  vl(6.5, y0, top - 3.0); vl(10.0, y0, top - 3.0); hl(y0 + 0.8, 0, 6.5); hl(y0 + 1.7, 0, 6.5);
+  lb(0.15, top - 3.12, 'PROYECTISTA:'); E.push(cT([cx + 0.15, top - 3.55], R.proyectista || 'Ing. Dan Oliden', 0.16, 'l'));
+  lb(0.15, y0 + 1.6, 'PLANO:'); E.push(cT([cx + 3.25, y0 + 1.05], titulo, 0.17, 'c'));
+  lb(0.15, y0 + 0.7, 'ESCALA:'); E.push(cT([cx + 1.4, y0 + 0.15], escala, 0.17, 'l'));
+  lb(3.3, y0 + 0.7, 'FECHA:'); E.push(cT([cx + 4.3, y0 + 0.15], R.fecha || new Date().toLocaleDateString('es-PE', { month: 'short', year: 'numeric' }).toUpperCase(), 0.17, 'l'));
+  lb(6.6, top - 3.12, 'FIRMA Y SELLO PROY.:'); lb(10.1, top - 3.12, 'LÁMINA:'); E.push(cT([cx + 11.75, y0 + 1.0], lam, 0.75, 'c', T));
+  E.push(cT([cx + 6.6, y0 + 0.15], `f'c=${S.cfg.fc} · fy=${S.cfg.fy} kg/cm²`, 0.11, 'l'));
   return { ancho: W, alto: y1 - y0, x0, y0 };
 }
 
@@ -5571,7 +5626,7 @@ function planoVigas(story) {
   for (const c of cortes) { const hc = c.D.h / 100 * 2, bc = c.D.b / 100 * 2 + 2.0; if (x + bc > lim) { x = 1.5; yc -= alto + 2.2; alto = 0; } alto = Math.max(alto, hc); x += dibujarCorte(E, c, x, yc - hc); xm = Math.max(xm, x); }
   E.push(cT([1, y - 2.4], 'CORTES DE VIGAS  ESC. 1/25', TT, 'l', 'EST-TITULOS'));
   E.push(cT([1, 1.2], `DETALLE DE VIGAS — ${story}  ESC. 1/50`, 0.35, 'l', 'EST-TITULOS'));
-  const m = marco(E, 0, yc - alto - 1.2, Math.max(xMax, xm) + 0.5, 2.0, `DETALLE DE VIGAS — ${story}`, '1/50 · cortes 1/25');
+  const m = marco(E, 0, yc - alto - 1.2, Math.max(xMax, xm) + 0.5, 2.0, `DETALLE DE VIGAS — ${story}`, '1/50 · cortes 1/25', 'E-03');
   return { clave: 'PV|' + story, titulo: `Detalle de vigas ${story}`, ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
 }
 
@@ -5622,63 +5677,128 @@ function planoColumnas() {
     y -= fila;
   });
   E.push(cT([0, y - 0.5], 'Recubrimiento 4 cm. Primer estribo a 0.05 de la cara; espaciamiento de confinamiento en la longitud Lo de cada nudo; traslapes en el tercio central.', TX * 0.9));
-  const m = marco(E, 0, y - 1.0, W, 1.6, 'CUADRO DE COLUMNAS', '1/25');
+  const m = marco(E, 0, y - 1.0, W, 1.6, 'CUADRO DE COLUMNAS', '1/25', 'E-02');
   return { clave: 'PCOL', titulo: 'Cuadro de columnas', ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
 }
 
-// ---------- PLANTA Y CUADRO DE CIMENTACIÓN ----------
+// ---------- PLANTA Y CUADRO DE CIMENTACIÓN (lámina E-01) ----------
 function planoCimentacion() {
   const Z = S.R.zapatas.filter((z) => z.p && z.L && z.B); if (!Z.length) return null;
-  const g = grilla(), E = [], tipos = [];
+  const g = grilla(), E = [], tipos = [], T = 'EST-TITULOS', Df = S.cfg.Df || 1.5, k = 2;
   for (const z of Z) {
     const firma = `${z.L.toFixed(2)}x${z.B.toFixed(2)}x${(z.c?.h || 0.6).toFixed(2)}|${z.fL?.s}|${z.fB?.s}|${z.db}`;
     let t = tipos.find((q) => q.firma === firma); if (!t) { t = { firma, z, n: 0 }; tipos.push(t); } t.n++; z._tipo = t;
   }
-  tipos.sort((p, q) => q.z.L * q.z.B - p.z.L * p.z.B).forEach((t, i) => { t.nom = `Z-${i + 1}`; });
-  const xsP = Z.map((z) => z.p.x).concat(g.ux), ysP = Z.map((z) => z.p.y).concat(g.uy);
-  const x0 = Math.min(...xsP) - 2.5, y0 = Math.min(...ysP) - 2.5, X = (x) => x - x0, Y = (y) => y - y0, xw = Math.max(...xsP) - x0 + 2.5, yh = Math.max(...ysP) - y0 + 2.5;
-  g.ux.forEach((x, i) => E.push(cL([X(x), 0.8], [X(x), yh - 0.8], 'EST-EJES'), cC([X(x), yh - 0.5], 0.3), cT([X(x), yh - 0.5], g.nombX[i], 0.25, 'm', 'EST-TITULOS')));
-  g.uy.forEach((y, j) => E.push(cL([0.8, Y(y)], [xw - 0.8, Y(y)], 'EST-EJES'), cC([0.5, Y(y)], 0.3), cT([0.5, Y(y)], g.nombY[j], 0.25, 'm', 'EST-TITULOS')));
-  for (let i = 0; i < g.ux.length - 1; i++) E.push(cD([X(g.ux[i]), 1.2], [X(g.ux[i + 1]), 1.2], [(X(g.ux[i]) + X(g.ux[i + 1])) / 2, 1.05], TX * 1.2));
-  for (let j = 0; j < g.uy.length - 1; j++) E.push(cD([1.2, Y(g.uy[j])], [1.2, Y(g.uy[j + 1])], [1.05, (Y(g.uy[j]) + Y(g.uy[j + 1])) / 2], TX * 1.2));
-  // vigas de cimentación (ocultas, bajo el terreno)
+  tipos.sort((p, q) => q.z.L * q.z.B - p.z.L * p.z.B).forEach((t, i) => { t.nom = `Z-${String(i + 1).padStart(2, '0')}`; });
+  const xsP = Z.map((z) => z.p.x).concat(g.ux), ysP = Z.map((z) => z.p.y).concat(g.uy), mg = 3.4;
+  const ax0 = Math.min(...xsP), ay0 = Math.min(...ysP), X = (x) => x - ax0 + mg + 2.2, Y = (y) => y - ay0 + mg;
+  const xw = Math.max(...xsP) - ax0 + 2 * mg + 4.4, yh = Math.max(...ysP) - ay0 + 2 * mg;
+  const xl = X(Math.min(...g.ux)), xr = X(Math.max(...g.ux)), yb = Y(Math.min(...g.uy)), yt = Y(Math.max(...g.uy));
+  // ---- ejes con círculo arriba y abajo / izquierda y derecha, y cadenas de cotas (parcial + total)
+  g.ux.forEach((x, i) => { E.push(cL([X(x), yb - 2.4], [X(x), yt + 2.4], 'EST-EJES')); for (const yy of [yb - 2.7, yt + 2.7]) E.push(cC([X(x), yy], 0.3), cT([X(x), yy], g.nombX[i], 0.25, 'm', T)); });
+  g.uy.forEach((y, j) => { E.push(cL([xl - 2.4, Y(y)], [xr + 2.4, Y(y)], 'EST-EJES')); for (const xx of [xl - 2.7, xr + 2.7]) E.push(cC([xx, Y(y)], 0.3), cT([xx, Y(y)], g.nombY[j], 0.25, 'm', T)); });
+  for (const [dy0, sg] of [[yb, -1], [yt, 1]]) {
+    for (let i = 0; i < g.ux.length - 1; i++) E.push(cD([X(g.ux[i]), dy0 + sg * 1.0], [X(g.ux[i + 1]), dy0 + sg * 1.0], [(X(g.ux[i]) + X(g.ux[i + 1])) / 2, dy0 + sg * 1.0], TX * 1.1));
+    if (g.ux.length > 2) E.push(cD([xl, dy0 + sg * 1.6], [xr, dy0 + sg * 1.6], [(xl + xr) / 2, dy0 + sg * 1.6], TX * 1.1));
+  }
+  for (const [dx0, sg] of [[xl, -1], [xr, 1]]) {
+    for (let j = 0; j < g.uy.length - 1; j++) E.push(cD([dx0 + sg * 1.0, Y(g.uy[j])], [dx0 + sg * 1.0, Y(g.uy[j + 1])], [dx0 + sg * 1.0, (Y(g.uy[j]) + Y(g.uy[j + 1])) / 2], TX * 1.1));
+    if (g.uy.length > 2) E.push(cD([dx0 + sg * 1.6, yb], [dx0 + sg * 1.6, yt], [dx0 + sg * 1.6, (yb + yt) / 2], TX * 1.1));
+  }
+  // ---- vigas de cimentación (tipos VC-01…), ocultas bajo el terreno
+  const vt = []; const vcN = (v) => { const f = `${v.b}x${v.h}|${v.sup}|${v.inf}|${v.est}|${v.nl || 0}`; let t = vt.find((q) => q.f === f); if (!t) { t = { f, v, nom: `VC-${String(vt.length + 1).padStart(2, '0')}` }; vt.push(t); } return t; };
   for (const v of S.R.vcim || []) {
     const a = S.R.zapatas.find((z) => z.key === v.fromKey)?.p, b = S.R.zapatas.find((z) => z.key === v.toKey)?.p; if (!a || !b) continue;
-    const bw = (v.b > 3 ? v.b / 100 : v.b || 0.4) / 2, hv = v.h > 3 ? v.h / 100 : v.h || 0.6, horiz = Math.abs(a.y - b.y) < Math.abs(a.x - b.x);
-    if (horiz) E.push(cL([X(a.x), Y(a.y) - bw], [X(b.x), Y(b.y) - bw], 'EST-OCULTO'), cL([X(a.x), Y(a.y) + bw], [X(b.x), Y(b.y) + bw], 'EST-OCULTO'));
-    else E.push(cL([X(a.x) - bw, Y(a.y)], [X(b.x) - bw, Y(b.y)], 'EST-OCULTO'), cL([X(a.x) + bw, Y(a.y)], [X(b.x) + bw, Y(b.y)], 'EST-OCULTO'));
-    E.push(cT([(X(a.x) + X(b.x)) / 2 + (horiz ? 0 : bw + 0.08), (Y(a.y) + Y(b.y)) / 2 + (horiz ? bw + 0.08 : 0)], `VC (${f2(bw * 2)}x${f2(hv)})`, TX, horiz ? 'c' : 'l'));
+    const bw = (v.b > 3 ? v.b / 100 : v.b || 0.4) / 2, horiz = Math.abs(a.y - b.y) < Math.abs(a.x - b.x), t = vcN(v);
+    if (horiz) E.push(cL([X(a.x), Y(a.y) - bw], [X(b.x), Y(b.y) - bw], 'EST-OCULTO'), cL([X(a.x), Y(a.y) + bw], [X(b.x), Y(b.y) + bw], 'EST-OCULTO'), cT([(X(a.x) + X(b.x)) / 2, Y(a.y) + bw + 0.1], t.nom, TX, 'c'));
+    else E.push(cL([X(a.x) - bw, Y(a.y)], [X(b.x) - bw, Y(b.y)], 'EST-OCULTO'), cL([X(a.x) + bw, Y(a.y)], [X(b.x) + bw, Y(b.y)], 'EST-OCULTO'), cT([X(a.x) + bw + 0.1, (Y(a.y) + Y(b.y)) / 2], t.nom, TX, 'l'));
   }
   for (const z of Z) {
     const cx = X(z.p.x), cy = Y(z.p.y), zx = cx + (z.ox || 0) - z.L / 2, zy = cy + (z.oy || 0) - z.B / 2, ccx = z.cx || 0.3, ccy = z.cy || 0.3;
     E.push(cRect(zx, zy, z.L, z.B), cRect(cx - ccx / 2, cy - ccy / 2, ccx, ccy), ...achurar(cx - ccx / 2, cy - ccy / 2, ccx, ccy, 0.05));
-    E.push(cT([zx + 0.08, zy + 0.08], z._tipo.nom, TX * 1.1, 'l', 'EST-TITULOS'));
+    E.push(cT([zx + 0.08, zy + 0.1], z._tipo.nom, TX * 1.1, 'l', T));
   }
-  E.push(cT([0, yh + 0.6], 'PLANTA DE CIMENTACIÓN  ESC. 1/50', 0.35, 'l', 'EST-TITULOS'));
-  // cuadro de zapatas
-  const qx = xw + 1.5, cols = [['TIPO', 1.2], ['L (m)', 1.2], ['B (m)', 1.2], ['hz (m)', 1.2], ['ACERO // L', 2.6], ['ACERO // B', 2.6], ['CANT.', 1.0]];
-  const xs = cols.reduce((a, c) => [...a, a.at(-1) + c[1]], [qx]); let y = yh;
-  E.push(cT([qx, y + 0.6], 'CUADRO DE ZAPATAS', 0.3, 'l', 'EST-TITULOS'), cRect(qx, y - 0.55, xs.at(-1) - qx, 0.55, 'EST-MARCO')); xs.slice(1, -1).forEach((x) => E.push(cL([x, y], [x, y - 0.55], 'EST-MARCO')));
-  cols.forEach(([t], i) => E.push(cT([xs[i] + cols[i][1] / 2, y - 0.33], t, TX, 'c', 'EST-TITULOS'))); y -= 0.55;
+  E.push(cT([xw / 2, -1.0], 'PLANTA DE CIMENTACIÓN', 0.42, 'c', T), cT([xw / 2, -1.6], 'Escala 1:50', 0.2, 'c'));
+  // ---- cuadro de zapatas (arriba a la derecha)
+  const qx = xw + 1.2, cols = [['TIPO', 1.3], ['AxB', 2.4], ['PROF.', 1.4], ['h', 1.2], ['PARRILLA', 7.0]];
+  const xs = cols.reduce((a, c) => [...a, a.at(-1) + c[1]], [qx]), qw = xs.at(-1) - qx; let y = yh;
+  E.push(cRect(qx, y, qw, 0.7, 'EST-MARCO'), cT([qx + qw / 2, y + 0.2], 'CUADRO DE ZAPATAS', 0.3, 'c', T));
+  E.push(cRect(qx, y - 0.6, qw, 0.6, 'EST-MARCO')); xs.slice(1, -1).forEach((x) => E.push(cL([x, y], [x, y - 0.6], 'EST-MARCO')));
+  cols.forEach(([t], i) => E.push(cT([xs[i] + cols[i][1] / 2, y - 0.4], t, TX, 'c', T))); y -= 0.6;
   for (const t of tipos) {
-    const z = t.z, db = BARS[z.db] || BARS['5/8'];
-    E.push(cRect(qx, y - 0.45, xs.at(-1) - qx, 0.45, 'EST-MARCO')); xs.slice(1, -1).forEach((x) => E.push(cL([x, y], [x, y - 0.45], 'EST-MARCO')));
-    [t.nom, f2(z.L), f2(z.B), f2(z.c?.h || 0.6), `Ø${db.t} @ ${f2((z.fL?.s || 20) / 100)}`, `Ø${db.t} @ ${f2((z.fB?.s || 20) / 100)}`, t.n].forEach((s, i) => E.push(cT([xs[i] + cols[i][1] / 2, y - 0.28], s, TX, 'c')));
-    y -= 0.45;
+    const z = t.z, db = BARS[z.db] || BARS['5/8'], sL = (z.fL?.s || 20) / 100, sB = (z.fB?.s || 20) / 100;
+    E.push(cRect(qx, y - 0.5, qw, 0.5, 'EST-MARCO')); xs.slice(1, -1).forEach((x) => E.push(cL([x, y], [x, y - 0.5], 'EST-MARCO')));
+    const par = Math.abs(sL - sB) < 1e-6 ? `Ø${db.t} @${sL.toFixed(2)} ambos sentidos` : `Ø${db.t} @${sL.toFixed(2)} // L · @${sB.toFixed(2)} // B`;
+    [t.nom, `${z.L.toFixed(2)}x${z.B.toFixed(2)}`, Df.toFixed(2), (z.c?.h || 0.6).toFixed(2), par].forEach((q, i) => E.push(cT([xs[i] + cols[i][1] / 2, y - 0.33], q, TX, 'c')));
+    y -= 0.5;
   }
-  // detalle típico de zapata (esc. 1/25 → al doble)
-  const z = tipos[0].z, k = 2, Lz = Math.min(z.L, 2.2) * k, hz = (z.c?.h || 0.6) * k, Df = Math.max(S.cfg.Df || 1.5, (z.c?.h || 0.6) + 0.5) * k, dx = qx + 0.8, dyb = y - 1.8 - Df, ccx = (z.cx || 0.3) * k;
-  E.push(cRect(dx, dyb, Lz, hz), cRect(dx + Lz / 2 - ccx / 2, dyb + hz, ccx, Df - hz + 0.3 * k), cRect(dx - 0.1 * k, dyb - 0.1 * k, Lz + 0.2 * k, 0.1 * k, 'EST-OCULTO'));
-  const r7 = 0.075 * k;
-  E.push(cP([[dx + r7, dyb + r7 + 0.15 * k], [dx + r7, dyb + r7], [dx + Lz - r7, dyb + r7], [dx + Lz - r7, dyb + r7 + 0.15 * k]], false, 'EST-ACERO'));
-  for (let i = 0; i < 7; i++) E.push(cB([dx + r7 + i * (Lz - 2 * r7) / 6, dyb + r7 + 0.02 * k], 0.008 * k));
-  E.push(cL([dx + Lz / 2 - ccx / 2 + 0.04 * k, dyb + r7], [dx + Lz / 2 - ccx / 2 + 0.04 * k, dyb + Df + 0.3 * k], 'EST-ACERO'), cL([dx + Lz / 2 + ccx / 2 - 0.04 * k, dyb + r7], [dx + Lz / 2 + ccx / 2 - 0.04 * k, dyb + Df + 0.3 * k], 'EST-ACERO'));
-  E.push(cL([dx - 0.6, dyb + Df], [dx + Lz + 0.6, dyb + Df]), cT([dx + Lz + 0.65, dyb + Df - 0.05], 'N.T.N.', TX), cD([dx + Lz + 0.3, dyb], [dx + Lz + 0.3, dyb + Df], [dx + Lz + 0.5, dyb + Df / 2], TX, `Df=${f2(Df / k)}`));
-  E.push(cD([dx - 0.3, dyb], [dx - 0.3, dyb + hz], [dx - 0.5, dyb + hz / 2], TX, `hz=${f2(hz / k)}`), cT([dx + Lz / 2, dyb - 0.55], 'Solado e = 0.10  C:H 1:12', TX, 'c'), cT([dx + Lz / 2, dyb + r7 + 0.12], `Ø${(BARS[z.db] || BARS['5/8']).t} @ ver cuadro (ambas direcciones)`, TX * 0.9, 'c'), cT([dx, dyb + Df + 0.4 * k], 'DETALLE TÍPICO DE ZAPATA  ESC. 1/25', TT * 0.8, 'l', 'EST-TITULOS'));
-  // especificaciones técnicas
-  const ny = dyb - 1.4, notas = ['ESPECIFICACIONES TÉCNICAS', `CONCRETO: f'c = ${S.cfg.fc} kg/cm² (zapatas, vigas de cimentación, columnas, vigas y losas)`, `ACERO: fy = ${S.cfg.fy} kg/cm² (ASTM A615 grado 60)`, 'SOLADO: C:H 1:12, e = 0.10 m', `CAPACIDAD PORTANTE ADMISIBLE: q = ${S.cfg.qadm} kg/cm² (verificar con estudio de suelos)`, `PROFUNDIDAD DE CIMENTACIÓN: Df = ${f2(Df / k)} m`, 'RECUBRIMIENTOS: zapatas 7.5 cm · vigas de cimentación 5 cm · columnas y vigas 4 cm · losas 2 cm', 'NORMAS: RNE E.020, E.030, E.050, E.060'];
-  notas.forEach((s, i) => E.push(cT([qx, ny - i * 0.3], s, i ? TX : TT * 0.8, 'l', i ? 'EST-TEXTO' : 'EST-TITULOS')));
-  const m = marco(E, 0, Math.min(0, ny - notas.length * 0.3 - 0.5), Math.max(xs.at(-1), qx + 11) + 0.3, yh + 1.2, 'PLANTA Y CUADRO DE CIMENTACIÓN', '1/50 · detalles 1/25');
+  // ---- resumen de las condiciones de cimentación
+  y -= 1.0; const ry = y, nt = [
+    `1) Tipo de cimentación: zapatas ${(S.R.vcim || []).length ? 'aisladas y conectadas con vigas de cimentación' : 'aisladas'}.`,
+    '2) Parámetros de diseño:', `    Df = ${Df.toFixed(2)} m (profundidad desde el nivel 0.00)`, `    σadm = ${S.cfg.qadm} kg/cm²  (presión admisible adoptada; verificar con estudio de suelos)`,
+    "3) Concreto para cimentación:", `    f'c = ${S.cfg.fc} kg/cm²  ·  fy = ${S.cfg.fy} kg/cm²  ·  recubrimiento zapatas 7.5 cm`,
+    `4) Sistema estructural: ${S.cfg.sistema === 'porticos' ? 'Pórticos' : 'Muros estructurales / dual'}  ·  R = ${S.cfg.R}  (E.030)`,
+    '5) Recomendaciones para el proceso constructivo:', '    - Apoyar la cimentación sobre material homogéneo y compactado.', '    - Vaciar sobre solado de 10 cm (C:H 1:12) y respetar los recubrimientos.', '    - Colocar las barras de las columnas hasta la parrilla de la zapata, con gancho a 90°.'];
+  E.push(cT([qx + qw / 2, ry + 0.25], 'RESUMEN DE LAS CONDICIONES DE CIMENTACIÓN', 0.2, 'c', T));
+  nt.forEach((q, i) => E.push(cT([qx + 0.3, ry - 0.5 - i * 0.34], q, TX, 'l')));
+  const rh = 0.9 + nt.length * 0.34; E.push(cRect(qx, ry - rh + 0.6, qw, rh, 'EST-MARCO')); y = ry - rh;
+  // ---- plantas de cada tipo de zapata (esc. 1/25): malla, columna, cotas y rótulos
+  let px = 1.0, py = -3.4, filaH = 0;
+  tipos.slice(0, 12).forEach((t) => {
+    const z = t.z, Lz = z.L * k, Bz = z.B * k, w = Lz + 5.2;
+    if (px + w > xw && px > 1.0) { px = 1.0; py -= filaH + 3.2; filaH = 0; }
+    const x0 = px + 1.0, y0 = py - Bz - 0.8, rc = 0.075 * k, sL = (z.fL?.s || 20) / 100 * k, sB = (z.fB?.s || 20) / 100 * k, db = BARS[z.db] || BARS['5/8'];
+    E.push(cRect(x0, y0, Lz, Bz));
+    for (let yy = y0 + rc; yy <= y0 + Bz - rc + 1e-6; yy += sL) E.push(cL([x0 + rc, yy], [x0 + Lz - rc, yy], 'EST-ACERO'));
+    for (let xx = x0 + rc; xx <= x0 + Lz - rc + 1e-6; xx += sB) E.push(cL([xx, y0 + rc], [xx, y0 + Bz - rc], 'EST-ACERO'));
+    const ccx = (z.cx || 0.3) * k, ccy = (z.cy || 0.3) * k, cx = x0 + Lz / 2 + (z.ox || 0) * k - ccx / 2, cy = y0 + Bz / 2 + (z.oy || 0) * k - ccy / 2, er = 0.04 * k;
+    E.push(cRect(cx, cy, ccx, ccy), cRect(cx + er, cy + er, ccx - 2 * er, ccy - 2 * er, 'EST-ESTRIBOS'), ...achurar(cx, cy, ccx, ccy, 0.08));
+    E.push(cD([x0, y0 - 0.4], [x0 + Lz, y0 - 0.4], [x0 + Lz / 2, y0 - 0.4], TX * 1.2, z.L.toFixed(2)), cD([x0 - 0.4, y0], [x0 - 0.4, y0 + Bz], [x0 - 0.4, y0 + Bz / 2], TX * 1.2, z.B.toFixed(2)));
+    const rx = x0 + Lz + 0.5, ry2 = y0 + Bz * 0.65;
+    E.push(cL([cx + ccx, cy + ccy], [rx, ry2], 'EST-COTAS'), cT([rx + 0.1, ry2 + 0.45], 'ZAPATA', 0.14, 'l'), cT([rx + 0.1, ry2 + 0.25], 'Concreto Armado', 0.14, 'l'), cT([rx + 0.1, ry2 + 0.05], `f'c=${S.cfg.fc} kg/cm2`, 0.14, 'l'));
+    const my = y0 + Bz * 0.25; E.push(cL([x0 + Lz * 0.7, my], [rx, my], 'EST-COTAS'), cT([rx + 0.1, my + 0.25], 'MALLA', 0.14, 'l'), cT([rx + 0.1, my + 0.05], `Ø${db.t} @${(sL / k).toFixed(2)}m`, 0.14, 'l'));
+    for (const [tx2, dir] of [[x0 - 0.9, 1], [x0 + Lz + 0.9, -1]]) E.push(cP([[tx2 - 0.25, y0 + Bz / 2 + 0.05], [tx2 + 0.25, y0 + Bz / 2 + 0.05], [tx2, y0 + Bz / 2 + 0.4]], true, T), cT([tx2, y0 + Bz / 2 - 0.35], t.nom, 0.2, 'c', T));
+    E.push(cL([x0 - 0.7, y0 + Bz / 2], [x0 + Lz + 0.7, y0 + Bz / 2], 'EST-EJES'));
+    E.push(cT([x0 + Lz / 2, y0 - 1.1], `PLANTA ${t.nom}`, 0.28, 'c', T), cT([x0 + Lz / 2, y0 - 1.5], 'ESC. 1/25', 0.14, 'c'), cC([x0 - 0.2, y0 - 1.0], 0.2));
+    filaH = Math.max(filaH, Bz + 1.8); px += w;
+  });
+  const yDet = py - filaH - 1.0;
+  // ---- cajas de sección: vigas de cimentación y columnas (esc. 1/25)
+  const caja = (cx0, cy0, w, h, nom, rot, pie, dib) => {
+    E.push(cRect(cx0, cy0, w, h, 'EST-MARCO'), cL([cx0, cy0 + h - 0.7], [cx0 + w, cy0 + h - 0.7], 'EST-MARCO'), cL([cx0, cy0 + h - 1.3], [cx0 + w, cy0 + h - 1.3], 'EST-MARCO'), cL([cx0, cy0 + 0.7], [cx0 + w, cy0 + 0.7], 'EST-MARCO'));
+    E.push(cT([cx0 + w / 2, cy0 + h - 0.5], nom, 0.3, 'c', T), cT([cx0 + w / 2, cy0 + h - 1.1], rot, 0.14, 'c'), cT([cx0 + w / 2, cy0 + 0.2], pie, 0.18, 'c', T));
+    dib(cx0 + w / 2, cy0 + 0.7 + (h - 2.0) / 2);
+  };
+  let sx = qx, sy = Math.min(y, yDet) - 0.5; const CW = 7.0, CH = 8.4; let col = 0;
+  const llevar = () => { if (col === 2) { col = 0; sx = qx; sy -= CH + 0.5; } };
+  vt.forEach((t) => {
+    llevar(); const v = t.v, bw = (v.b > 3 ? v.b / 100 : v.b || 0.4) * k, hv = (v.h > 3 ? v.h / 100 : v.h || 0.6) * k, rec = (S.cfg.rec || 4) / 100 * k;
+    const gn = (q) => +((/^(\d+)/.exec(String(q || '')) || [])[1]) || 2, nT = gn(v.sup), nB = gn(v.inf), dbm = (BARS[v.dbVC || S.cfg.dbVC] || BARS['3/4']).d * 10;
+    caja(sx, sy, CW, CH, t.nom, `${v.sup} (sup) · ${v.inf} (inf)${v.nl ? ` · ${v.nl}Ø1/2" lat.` : ''}`, 'Viga - Cimentación', (mx, my) => {
+      const x0 = mx - bw / 2, y0 = my - hv / 2, r = dbm / 2000 * k; E.push(cRect(x0, y0, bw, hv), cRect(x0 + rec, y0 + rec, bw - 2 * rec, hv - 2 * rec, 'EST-ESTRIBOS'));
+      const fila = (n, yy) => { for (let i = 0; i < n; i++) E.push(cB([n === 1 ? mx : x0 + rec + 0.02 + r + i * (bw - 2 * rec - 0.04 - 2 * r) / (n - 1), yy], r)); };
+      fila(nT, y0 + hv - rec - 0.02 - r); fila(nB, y0 + rec + 0.02 + r);
+      E.push(cD([x0, y0 - 0.2], [x0 + bw, y0 - 0.2], [mx, y0 - 0.2], TX, ((v.b > 3 ? v.b / 100 : v.b) || 0.4).toFixed(2)), cD([x0 + bw + 0.2, y0], [x0 + bw + 0.2, y0 + hv], [x0 + bw + 0.2, my], TX, ((v.h > 3 ? v.h / 100 : v.h) || 0.6).toFixed(2)));
+      E.push(cT([mx, y0 - 0.75], `${(v.b > 3 ? v.b / 100 : v.b || 0.4).toFixed(2)}m x ${(v.h > 3 ? v.h / 100 : v.h || 0.6).toFixed(2)}m`, 0.2, 'c', T), cT([mx, y0 - 1.1], `Estribos Ø3/8": ${v.est || '1@0.05, rto. @0.15'}`, 0.12, 'c'));
+    });
+    sx += CW + 0.5; col++;
+  });
+  try {
+    const seen = [], ts = [];
+    for (const r of S.R.columnas.filter((q) => q.b && q.h && q.n)) { const d = datosColumna(r), f = `${d.b}x${d.h}|${d.acero}|${d.est}`; if (!seen.includes(f)) { seen.push(f); ts.push({ d }); } }
+    ts.sort((p, q) => q.d.b * q.d.h - p.d.b * p.d.h).slice(0, 6).forEach((t, n) => {
+      llevar(); const d = t.d, bw = d.b / 100 * k, hh = d.h / 100 * k;
+      caja(sx, sy, CW, CH, `C-${n + 1}`, String(d.acero).replace(/ϕ|ø/g, 'Ø'), 'Columna Estructural', (mx, my) => {
+        const x0 = mx - bw / 2, y0 = my - hh / 2, rec = 0.04 * k; E.push(cRect(x0, y0, bw, hh), cRect(x0 + rec, y0 + rec, bw - 2 * rec, hh - 2 * rec, 'EST-ESTRIBOS'));
+        try { const stW = d.inp.b - 8, stH = d.inp.h - 8; for (const v of CPRO.obtenerListaVarillas(d.inp)) { const off = d.dbe + v.db / 2, Xb = (4 + off + (stW > 0 ? v.x * (stW - 2 * off) / stW : 0)) / 100 * k, Yb = (4 + off + (stH > 0 ? v.y * (stH - 2 * off) / stH : 0)) / 100 * k; E.push(cB([x0 + Xb, y0 + hh - Yb], v.db / 200 * k)); } } catch (e) {}
+        E.push(cD([x0, y0 - 0.2], [x0 + bw, y0 - 0.2], [mx, y0 - 0.2], TX, (d.b / 100).toFixed(2)), cD([x0 + bw + 0.2, y0], [x0 + bw + 0.2, y0 + hh], [x0 + bw + 0.2, my], TX, (d.h / 100).toFixed(2)));
+        E.push(cT([mx, y0 - 0.75], `${(d.b / 100).toFixed(2)}m x ${(d.h / 100).toFixed(2)}m`, 0.2, 'c', T), cT([mx, y0 - 1.1], String(d.est).replace(/ϕ|ø/g, 'Ø').slice(0, 60), 0.11, 'c'));
+      });
+      sx += CW + 0.5; col++;
+    });
+  } catch (e) { console.error(e); }
+  const minY = sy - (col ? 0 : 0) - 0.5, maxX = Math.max(xs.at(-1), qx + 2 * CW + 0.5);
+  const m = marco(E, 0, Math.min(minY, yDet) - 0.6, maxX + 0.3, yh + 2.0, 'CIMENTACIONES - PLANTA', '1/50 · detalles 1/25', 'E-01');
   return { clave: 'PCIM', titulo: 'Planta de cimentación', ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
 }
 
@@ -5708,7 +5828,7 @@ function planoLosa() {
     E.push(cT([x0 + w / 2, H + 0.25], 'SECCIÓN TÍPICA ESC. 1/25', TX * 1.2, 'c', 'EST-TITULOS'), cT([x0 + 0.15 * k, hl / 2], 'ladrillo', TX * 0.7, 'c'), cT([xv + bv + 0.15 * k, hl / 2], 'ladrillo', TX * 0.7, 'c'), cT([x0 + w / 2, -0.45], 'Temperatura Ø1/4" @ 0.25', TX * 0.9, 'c'));
     E.push(cD([xv, -0.12], [xv + bv, -0.12], [xv + bv / 2, -0.25], TX * 0.8, '.10'), cD([x0 + w + 0.12, 0], [x0 + w + 0.12, H], [x0 + w + 0.3, H / 2], TX * 0.8, f2(h)), cD([x0 - 0.12, hl], [x0 - 0.12, H], [x0 - 0.3, (hl + H) / 2], TX * 0.8, '.05'));
   }
-  const m = marco(E, 0, -1.6, x0 + w + 0.6, H + 1.4, `LOSA ${r.al ? 'ALIGERADA' : 'MACIZA'} — VIGUETA TÍPICA`, '1/50 · 1/25');
+  const m = marco(E, 0, -1.6, x0 + w + 0.6, H + 1.4, `LOSA ${r.al ? 'ALIGERADA' : 'MACIZA'} — VIGUETA TÍPICA`, '1/50 · 1/25', 'E-04');
   return { clave: 'PLOSA', titulo: 'Losa', ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
 }
 function planoEscalera() {
@@ -5724,7 +5844,7 @@ function planoEscalera() {
   E.push(cT([n * P / 2 + 0.3, (H - dy) / 2 - 0.3], `Ø${r.aP.id}" @ ${f2(r.aP.s / 100)}`, TX), cT([0.1, yS(Lneg / 2) + 0.15], `Ø${r.aN.id}" @ ${f2(r.aN.s / 100)}`, TX), cT([n * P / 2 - 1.0, (H - dy) / 2 + 0.25], `Temp. Ø3/8" @ ${f2(r.sT / 100)}`, TX));
   E.push(cD([0, -dy - 0.4], [n * P, -dy - 0.4], [n * P / 2, -dy - 0.55], TX, f2(n * P)), cD([n * P + 0.3, 0], [n * P + 0.3, H], [n * P + 0.5, H / 2], TX, f2(H)));
   E.push(cT([0, H + 0.7], `ESCALERA — ${n} pasos de ${f2(P)}, contrapaso ${f2(CP)}, garganta ${f2(t)}  ESC. 1/25`, TT, 'l', 'EST-TITULOS'));
-  const m = marco(E, -0.5, -dy - 1.0, n * P + 1.2, H + 1.2, 'ESCALERA', '1/25');
+  const m = marco(E, -0.5, -dy - 1.0, n * P + 1.2, H + 1.2, 'ESCALERA', '1/25', 'E-05');
   return { clave: 'PESC', titulo: 'Escalera', ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
 }
 
@@ -5956,7 +6076,7 @@ function abrirEjes() {
 // ---- proyecto: guardar / abrir / autoguardado ----
 const urlProy = () => urlCAD().replace('/api/cad', '/api/proyecto');
 function paqueteProyecto() {
-  return { app: 'EstructuraPro', v: 1, fecha: new Date().toISOString(), fuente: S.fuente, T: S.T, mapa: S.mapa, cfg: S.cfg, ov: S.ov, vd: S.vd, cd: S.cd, zd: S.zd, losa: S.losa, esc: S.esc, ejes: S.ejes, piso: S.piso, sel: S.sel, vac: ($('#rvtVac') || {}).value || '' };
+  return { app: 'EstructuraPro', v: 1, fecha: new Date().toISOString(), fuente: S.fuente, T: S.T, mapa: S.mapa, cfg: S.cfg, ov: S.ov, vd: S.vd, cd: S.cd, zd: S.zd, losa: S.losa, esc: S.esc, ejes: S.ejes, rot: S.rot, piso: S.piso, sel: S.sel, vac: ($('#rvtVac') || {}).value || '' };
 }
 function nombreProy() { return (S.fuente || 'proyecto').replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 60) || 'proyecto'; }
 async function guardarProyecto() {
@@ -6005,6 +6125,20 @@ setTimeout(async () => {
   b.querySelector('[data-s]').onclick = () => { b.remove(); restaurarProyecto(P); };
 }, 1200);
 $('#fepro').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) abrirProyectoArchivo(f); e.target.value = ''; });
+
+// ---- datos del rótulo de los planos ----
+function abrirRotulo() {
+  const R = S.rot || {}, campos = [['proyecto', 'Proyecto', (S.fuente || '').replace(/^ETABS en vivo · /, '').replace(/\.EDB$/i, '')], ['propietario', 'Propietario', ''], ['ubicacion', 'Ubicación', ''], ['depto', 'Departamento', ''], ['prov', 'Provincia', ''], ['dist', 'Distrito', ''], ['centro', 'Centro poblado', ''], ['proyectista', 'Proyectista', 'Ing. Dan Oliden'], ['fecha', 'Fecha', '']];
+  const m = document.createElement('div'); m.className = 'solm';
+  m.innerHTML = `<div class="solc" role="dialog" aria-label="Rótulo"><div class="solh"><div><h3>Rótulo de los planos</h3><div class="mute" style="font-size:13px">Estos datos salen en el cajetín de todas las láminas de AutoCAD.</div></div><button class="btn" data-x>Cerrar</button></div>
+  <div class="edit" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">${campos.map(([k, t, d]) => `<label>${t}<input data-r="${k}" value="${esc(R[k] ?? '')}" placeholder="${esc(d)}"></label>`).join('')}</div>
+  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn pri" data-ok>Guardar</button></div></div>`;
+  document.body.appendChild(m);
+  const cerrar = () => { m.remove(); document.removeEventListener('keydown', ek); }, ek = (e) => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', ek);
+  m.addEventListener('click', (e) => { if (e.target === m || e.target.dataset.x !== undefined) cerrar(); });
+  m.querySelector('[data-ok]').onclick = () => { const r = {}; $$('[data-r]', m).forEach((i) => { if (i.value.trim()) r[i.dataset.r] = i.value.trim(); }); S.rot = r; guardar(); cerrar(); aviso('Rótulo guardado: se usará en los próximos planos.'); autoGuardar(true); };
+}
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------
 function modeloEjemplo() {
