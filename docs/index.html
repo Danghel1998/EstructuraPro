@@ -67,6 +67,7 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
 <div id="menubar">
   <div class="mn"><button>Archivo</button><div class="mnl"><label for="fxls">Cargar Excel de ETABS…</label><button data-act="demo">Modelo de ejemplo</button><hr><button data-act="memoria">Memoria de cálculo</button></div></div>
   <div class="mn"><button>ETABS</button><div class="mnl"><button data-act="live">Leer de ETABS en vivo</button><button data-act="par">Asignar casos de carga</button></div></div>
+  <div class="mn"><button>AutoCAD</button><div class="mnl"><button data-act="cad1">Dibujar elemento actual</button><button data-act="cadall">Dibujar todos (vigas del piso / zapatas)</button><button data-act="cadnew">Dibujar en un dibujo nuevo</button><hr><button data-act="cadvivo">Activar o quitar dibujo en vivo</button></div></div>
   <div class="mn"><button>Ver</button><div class="mnl"><button data-act="m3d">Vista 3D al costado</button></div></div>
   <span class="sp"></span><span class="mtit">EstructuraPro · Diseño E.060 desde ETABS</span>
 </div>
@@ -79,6 +80,11 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
     <label class="btn wide" for="fxls" tabindex="0">2. Cargar Excel de ETABS</label><input id="fxls" type="file" accept=".xlsx,.xls" hidden>
     <button class="btn wide" id="bDemo">3. Modelo de ejemplo</button>
     <button class="btn wide" id="bModelo" title="Mostrar u ocultar la vista 3D">Vista 3D al costado</button>
+    <div class="cadbox"><h3>AutoCAD</h3><div id="cadEst" class="mute">● Sin conectar</div>
+      <label class="cadv"><input type="checkbox" id="cadVivo"> Dibujar en vivo al elegir o cambiar un elemento</label>
+      <button class="btn wide" id="cadUno">Dibujar elemento actual en AutoCAD</button>
+      <button class="btn wide" id="cadTodos">Dibujar todos (vigas del piso / zapatas)</button>
+      <button class="btn wide" id="cadNuevo">Dibujar en un dibujo nuevo</button></div>
     <ul class="notas">
       <li>Leer de ETABS usa el ETABS que tengas abierto con el análisis corrido (puente de la app de escritorio).</li>
       <li>También puedes exportar las tablas a Excel desde ETABS (File → Export → ETABS Tables to Excel) y cargarlas aquí.</li>
@@ -214,6 +220,7 @@ body.izq0 #izq>*:not(#izqGrip){display:none}
 .est{display:flex;gap:6px;align-items:center;font-size:15px;font-weight:700;color:var(--bad)}.est i{width:9px;height:9px;border-radius:50%;background:currentColor}.est.on{color:var(--ok)}
 #izq .src{font-size:12px;color:var(--mute);margin:2px 0 12px}
 .btn.wide{display:block;width:100%;text-align:center;margin-bottom:8px;min-height:32px;font-weight:600}#bModelo.on{background:#cce4f7;border-color:#0078d7;color:var(--ink)}
+#izq .cadbox{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}#izq .cadbox h3{margin-bottom:4px}#cadEst{font-size:12px;margin-bottom:6px}.cadv{display:flex;gap:6px;align-items:flex-start;font-size:12.5px;margin-bottom:8px}.cadv input{margin-top:3px}
 ul.notas{margin:12px 0 0;padding-left:16px;font-size:12.5px;color:var(--ink)}ul.notas li{margin-bottom:9px}
 #izq .form{grid-template-columns:1fr 1fr;gap:6px 10px}#izq .form label{font-size:12px}#izq .chk{columns:1}#izq table{font-size:12px}#izq th,#izq td{padding:4px}#izq .drop{padding:14px;font-size:12.5px}
 /* centro */
@@ -3364,7 +3371,7 @@ const CPRO = (function () {
       imprimirMemoriaZapatasProStyle();
     }
 
-return { calcularColumna, init3DScene, update3DModel, actualizarMemoriaLive, get res() { return ultimoResultado; }, get hay3D() { return !!scene3D; } };
+return { calcularColumna, obtenerListaVarillas, init3DScene, update3DModel, actualizarMemoriaLive, get res() { return ultimoResultado; }, get hay3D() { return !!scene3D; } };
 })();
 
 // ===================== EstructuraPro: lectura de ETABS y diseño =====================
@@ -4281,6 +4288,7 @@ document.addEventListener('click', (e) => {
   const a = it.dataset.act;
   if (a === 'demo') $('#bDemo').click(); else if (a === 'live') $('#bLive').click(); else if (a === 'm3d') $('#bModelo').click();
   else if (a === 'memoria') location.hash = 'memoria'; else if (a === 'par') izqTab('par');
+  else if (a === 'cad1') $('#cadUno').click(); else if (a === 'cadall') $('#cadTodos').click(); else if (a === 'cadnew') $('#cadNuevo').click(); else if (a === 'cadvivo') { const c = $('#cadVivo'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
 });
 
 // ---------- registro: agrandar / achicar ----------
@@ -5169,6 +5177,227 @@ function sincronizarVista() {
   try { const w = localStorage.getItem('epro_mw'); if (w) document.body.style.setProperty('--mw', w); } catch (e) {}
   $('#bModelo').addEventListener('click', () => abrirModelo());
   abrirModelo(true);
+})();
+
+// ===================== Dibujo en AutoCAD en tiempo real =====================
+// Arma la geometría de cada elemento en metros (escala 1:1) y la manda al puente de Python, que la
+// dibuja en el AutoCAD abierto. Cada elemento ocupa su lugar: al redibujarlo se reemplaza.
+const CAD = { vivo: false, ultimo: '', t: null, nuevo: false };
+const CAPAS = { 'EP-CONCRETO': 7, 'EP-ACERO': 1, 'EP-ESTRIBOS': 3, 'EP-COTAS': 4, 'EP-TEXTO': 2, 'EP-APOYOS': 8, 'EP-EJES': 5 };
+const cL = (a, b, L = 'EP-CONCRETO') => ({ t: 'l', a, b, L });
+const cP = (pts, cerrado, L = 'EP-CONCRETO', w = 0) => ({ t: 'p', pts, cerrado, L, w });
+const cRect = (x, y, w, h, L = 'EP-CONCRETO') => cP([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true, L);
+const cB = (c, r) => ({ t: 'b', c, r, L: 'EP-ACERO' });
+const cT = (p, s, h = 0.06, al = 'l', L = 'EP-TEXTO') => ({ t: 't', p, s: String(s).replace(/ϕ/g, 'Ø'), h, al, L });
+const cD = (a, b, p, h = 0.05, txt = '') => ({ t: 'd', a, b, p, h, txt, L: 'EP-COTAS' });
+const etq = (grupos) => grupos.filter((g) => g && g.n > 0).map((g) => `${g.n}Ø${BARS[g.id].t}`).join('+') || '—';
+const m2 = (v) => (+v).toFixed(2);
+
+// ---------- VIGA: elevación con acero corrido, bastones y estribos + cortes ----------
+function cadViga(r) {
+  const D = r.D, R = r.R; if (!D || !R) return null;
+  const b = D.b / 100, h = D.h / 100, rec = D.rec / 100, ai = D.apIzq, ad = D.apDer, ln = D.ln, tot = ai + ln + ad, xa = ai, xb = ai + ln;
+  const E = [], gan = Math.max(0.15, 12 * BARS[D.barras[3][0].id || '5/8'].d / 100), th = Math.max(0.05, Math.min(0.09, h / 7));
+  // apoyos (columnas) y viga
+  E.push(cRect(0, -0.45, ai, h + 0.9, 'EP-APOYOS'), cRect(xb, -0.45, ad, h + 0.9, 'EP-APOYOS'));
+  E.push(cL([xa, 0], [xb, 0]), cL([xa, h], [xb, h]));
+  // acero corrido superior e inferior con ganchos
+  const yS = h - rec, yI = rec;
+  E.push(cP([[0.05, yS - gan], [0.05, yS], [tot - 0.05, yS], [tot - 0.05, yS - gan]], false, 'EP-ACERO'));
+  E.push(cP([[0.05, yI + gan], [0.05, yI], [tot - 0.05, yI], [tot - 0.05, yI + gan]], false, 'EP-ACERO'));
+  E.push(cT([(xa + xb) / 2, h + 0.06], etq([D.barras[3][0]]), th, 'c'), cT([(xa + xb) / 2, -0.06 - th], etq([D.barras[2][0]]), th, 'c'));
+  // bastones
+  const Li = Math.min(R.Lb1, ln), Ld = Math.min(R.Lb2, ln);
+  [0, 1].forEach((f) => {
+    const y = f ? yS - 0.05 : yI + 0.05, g = f ? -gan : gan, ex = (i) => D.barras[i + f].slice(1), hay = (i) => ex(i).some((v) => v.n > 0);
+    const yc = f ? h + 0.3 : -0.3, yt = f ? y - th * 1.4 : y + th * 0.5;
+    if (hay(0)) { E.push(cP([[0.07, y + g], [0.07, y], [xa + Li, y]], false, 'EP-ACERO'), cT([xa + 0.05, yt], etq(ex(0)), th * 0.85), cD([xa, yc], [xa + Li, yc], [xa + Li / 2, yc + (f ? 0.12 : -0.12)], th * 0.8)); }
+    if (hay(4)) { E.push(cP([[xb - Ld, y], [tot - 0.07, y], [tot - 0.07, y + g]], false, 'EP-ACERO'), cT([xb - 0.05, yt], etq(ex(4)), th * 0.85, 'r'), cD([xb - Ld, yc], [xb, yc], [xb - Ld / 2, yc + (f ? 0.12 : -0.12)], th * 0.8)); }
+    if (hay(2)) { E.push(cL([xa + ln / 4, y], [xb - ln / 4, y], 'EP-ACERO'), cT([(xa + xb) / 2, yt], etq(ex(2)), th * 0.85, 'c')); }
+  });
+  if (D.lat && D.lat.n > 0) E.push(cL([0.08, h / 2], [tot - 0.08, h / 2], 'EP-ACERO'), cT([(xa + xb) / 2, h / 2 + 0.02], `${D.lat.n}Ø${BARS[D.lat.id].t} lateral`, th * 0.8, 'c'));
+  // estribos
+  for (const x of posicionesEstribos(D, R)) E.push(cL([xa + x, rec * 0.6], [xa + x, h - rec * 0.6], 'EP-ESTRIBOS'));
+  // cotas, títulos y marcas de corte
+  E.push(cD([xa, -0.65], [xb, -0.65], [(xa + xb) / 2, -0.8], th, `Ln = ${m2(ln)}`), cD([0, -0.65], [xa, -0.65], [xa / 2, -0.8], th * 0.8), cD([xb, -0.65], [tot, -0.65], [(xb + tot) / 2, -0.8], th * 0.8));
+  E.push(cD([tot + 0.15, 0], [tot + 0.15, h], [tot + 0.35, h / 2], th * 0.8));
+  E.push(cT([0, h + 0.95], `VIGA ${r.lab} (${D.b}x${D.h}) · ${r.story}`, th * 1.8), cT([0, h + 0.7], `Estribos Ø${BARS[D.estribo].t}: ${R.distribucion}`, th));
+  const igual = JSON.stringify([D.barras[0], D.barras[1]]) === JSON.stringify([D.barras[4], D.barras[5]]);
+  const cortes = igual ? [[0, 'A', xa + Math.min(0.4, ln / 6)], [2, 'B', (xa + xb) / 2]] : [[0, 'A', xa + Math.min(0.4, ln / 6)], [2, 'B', (xa + xb) / 2], [4, 'C', xb - Math.min(0.4, ln / 6)]];
+  let x0 = tot + 1.2;
+  for (const [i, n, xm] of cortes) {
+    E.push(cL([xm, -0.25], [xm, h + 0.25], 'EP-EJES'), cT([xm + 0.03, h + 0.27], n, th, 'l'), cT([xm + 0.03, -0.25 - th], n, th, 'l'));
+    E.push(...cadCorteViga(D, i, x0, `CORTE ${n}-${n}`, th));
+    x0 += Math.max(b, 0.3) + 1.1;
+  }
+  return { clave: 'V|' + r.key, titulo: `Viga ${r.lab}`, ancho: x0, alto: h + 1.2, ents: E };
+}
+function cadCorteViga(D, i, x, nombre, th) {
+  const b = D.b / 100, h = D.h / 100, rec = D.rec / 100, de = BARS[D.estribo].d / 100, E = [];
+  E.push(cRect(x, 0, b, h), cRect(x + rec, rec, b - 2 * rec, h - 2 * rec, 'EP-ESTRIBOS'));
+  E.push(cL([x + rec + 0.005, h - rec - 0.05], [x + rec + 0.05, h - rec - 0.005], 'EP-ESTRIBOS'));
+  [1, 0].forEach((f) => {
+    const [corr, ...extra] = D.barras[i + f], filas = D.capas === 2 ? [[corr], extra] : [D.barras[i + f]];
+    filas.forEach((grupos, capa) => {
+      const lista = grupos.flatMap((g) => Array(Math.max(0, g.n)).fill(BARS[g.id].d / 100)); if (!lista.length) return;
+      const off = rec + de + lista[0] / 2 + capa * (lista[0] + 0.025), yy = f ? h - off : off;
+      lista.forEach((d, j) => { const a = x + rec + de + d / 2, bb = x + b - rec - de - d / 2; E.push(cB([lista.length === 1 ? x + b / 2 : a + (bb - a) * j / (lista.length - 1), yy], d / 2)); });
+      E.push(cT([x - 0.04, yy - th * 0.35], etq(grupos), th * 0.75, 'r'));
+    });
+  });
+  if (D.lat && D.lat.n > 0) { const d = BARS[D.lat.id].d / 100; E.push(cB([x + rec + de + d / 2, h / 2], d / 2), cB([x + b - rec - de - d / 2, h / 2], d / 2)); }
+  E.push(cT([x + b / 2, h + 0.12], nombre, th * 1.1, 'c'), cD([x, -0.12], [x + b, -0.12], [x + b / 2, -0.25], th * 0.8), cD([x + b + 0.1, 0], [x + b + 0.1, h], [x + b + 0.25, h / 2], th * 0.8));
+  return E;
+}
+
+// ---------- COLUMNA: sección con barras y elevación con zonas de confinamiento ----------
+function cadColumna(r) {
+  const res = CPRO.res; if (!res || S.sel.columnas !== r.key) return null;
+  const inp = res.input_data, est = res.estribos, E = [];
+  const b = inp.b / 100, hc = inp.h / 100, rec = 0.04, th = 0.05;
+  const lista = CPRO.obtenerListaVarillas(inp), stW = inp.b - 8, stH = inp.h - 8, dbe = (est.db_est_cm || 0.95);
+  E.push(cRect(0, 0, b, hc), cRect(rec, rec, b - 2 * rec, hc - 2 * rec, 'EP-ESTRIBOS'));
+  E.push(cL([rec + 0.005, hc - rec - 0.05], [rec + 0.05, hc - rec - 0.005], 'EP-ESTRIBOS'));
+  for (const v of lista) {
+    const off = dbe + v.db / 2, X = (4 + off + (stW ? v.x * (stW - 2 * off) / stW : 0)) / 100, Y = (4 + off + (stH ? v.y * (stH - 2 * off) / stH : 0)) / 100;
+    E.push(cB([X, hc - Y], v.db / 200));
+  }
+  E.push(cT([b / 2, hc + 0.12], `COLUMNA ${r.lab} · ${r.story}`, th * 1.4, 'c'), cT([b / 2, -0.3], res.rotulo_acero || '', th, 'c'), cT([b / 2, -0.4], `${inp.b}x${inp.h} cm`, th * 0.9, 'c'));
+  E.push(cD([0, -0.12], [b, -0.12], [b / 2, -0.2], th * 0.8), cD([b + 0.1, 0], [b + 0.1, hc], [b + 0.22, hc / 2], th * 0.8));
+  // elevación
+  const x0 = b + 1.0, H = r.hPiso || (r.hl + (r.hVigaPiso || 0.5)), hv = r.hVigaPiso || 0.5, hn = Math.max(0.5, H - hv), lo = est.lo_m || 0.5, so = (est.so_cm || 10) / 100, sf = (est.s_fuera_cm || 20) / 100;
+  E.push(cRect(x0, 0, b, hn), cRect(x0 - 0.3, hn, b + 0.6, hv, 'EP-APOYOS'));
+  E.push(cL([x0 + rec, -0.3], [x0 + rec, H + 0.4], 'EP-ACERO'), cL([x0 + b - rec, -0.3], [x0 + b - rec, H + 0.4], 'EP-ACERO'));
+  const ys = new Set([0.05]); let y = 0.05; for (let k = 0; k < (est.num_estribos_conf || 0) && y + so <= lo + 1e-9; k++) { y += so; ys.add(+y.toFixed(3)); }
+  while (y + sf <= hn / 2 + 1e-9) { y += sf; ys.add(+y.toFixed(3)); }
+  [...ys].forEach((v) => { ys.add(+(hn - v).toFixed(3)); });
+  for (const v of ys) E.push(cL([x0 + rec * 0.6, v], [x0 + b - rec * 0.6, v], 'EP-ESTRIBOS'));
+  E.push(cD([x0 + b + 0.15, 0], [x0 + b + 0.15, lo], [x0 + b + 0.35, lo / 2], th * 0.8, `Lo=${m2(lo)}`), cD([x0 + b + 0.15, hn - lo], [x0 + b + 0.15, hn], [x0 + b + 0.35, hn - lo / 2], th * 0.8, `Lo=${m2(lo)}`));
+  E.push(cD([x0 - 0.15, 0], [x0 - 0.15, hn], [x0 - 0.4, hn / 2], th * 0.8, `hn=${m2(hn)}`));
+  E.push(cT([x0 + b / 2, H + 0.55], 'ELEVACIÓN', th * 1.2, 'c'), cT([x0 - 0.3, -0.5], est.rotulo_estribos || '', th));
+  return { clave: 'C|' + r.key, titulo: `Columna ${r.lab}`, ancho: x0 + b + 1.5, alto: H + 0.8, ents: E };
+}
+
+// ---------- ZAPATA: planta con parrilla y corte ----------
+function cadZapata(z) {
+  if (!z || !z.L) return null;
+  const L = z.L, B = z.B, hz = z.c?.h || 0.6, db = BARS[z.db] || BARS['5/8'], E = [], th = 0.07, rec = 0.075;
+  const yc = hz + 1.2; // la planta va arriba del corte
+  E.push(cRect(0, yc, L, B), cRect(L / 2 - z.cx / 2 - (z.ox || 0), yc + B / 2 - z.cy / 2 - (z.oy || 0), z.cx, z.cy, 'EP-APOYOS'));
+  const barras = (n, s, largo, ancho, horiz) => {
+    const out = [], k = Math.max(2, n), paso = (ancho - 2 * rec) / (k - 1);
+    for (let i = 0; i < k; i++) { const t = rec + i * paso; out.push(horiz ? cL([rec, yc + t], [L - rec, yc + t], 'EP-ACERO') : cL([t, yc + rec], [t, yc + B - rec], 'EP-ACERO')); }
+    return out;
+  };
+  E.push(...barras(z.fL.n, z.fL.s, L, B, true), ...barras(z.fB.n, z.fB.s, B, L, false));
+  E.push(cT([L + 0.15, yc + B * 0.7], `${z.fL.n} Ø${db.t} @ ${m2(z.fL.s / 100)} (en L)`, th), cT([L + 0.15, yc + B * 0.3], `${z.fB.n} Ø${db.t} @ ${m2(z.fB.s / 100)} (en B)`, th));
+  E.push(cD([0, yc + B + 0.15], [L, yc + B + 0.15], [L / 2, yc + B + 0.3], th, `L=${m2(L)}`), cD([-0.15, yc], [-0.15, yc + B], [-0.3, yc + B / 2], th, `B=${m2(B)}`));
+  E.push(cT([0, yc + B + 0.55], `ZAPATA ${z.lab}`, th * 1.8));
+  // corte
+  E.push(cRect(0, 0, L, hz), cRect(L / 2 - z.cx / 2 - (z.ox || 0), hz, z.cx, 0.6, 'EP-APOYOS'));
+  E.push(cP([[rec, rec + 0.15], [rec, rec], [L - rec, rec], [L - rec, rec + 0.15]], false, 'EP-ACERO'));
+  const k = Math.max(2, z.fB.n), paso = (L - 2 * rec) / (k - 1); for (let i = 0; i < k; i++) E.push(cB([rec + i * paso, rec + db.d / 100 * 1.5], db.d / 200));
+  E.push(cD([L + 0.15, 0], [L + 0.15, hz], [L + 0.3, hz / 2], th, `h=${m2(hz)}`), cT([L / 2, -0.25], 'CORTE', th * 1.2, 'c'));
+  return { clave: 'Z|' + z.key, titulo: `Zapata ${z.lab}`, ancho: L + 2.5, alto: yc + B + 0.8, ents: E };
+}
+
+// ---------- LOSA: vigueta típica con bastones + sección ----------
+function cadLosa() {
+  const p = S.losa || L0, r = calcLosa(p); if (!r) return null;
+  const h = r.h, E = [], th = 0.06, apo = 0.25, rec = 0.03;
+  let x = 0; const xs = [0];
+  r.Ls.forEach((L) => { x += apo + L; xs.push(x); });
+  const tot = x + apo;
+  xs.forEach((xi) => E.push(cRect(xi, -0.35, apo, h + 0.35, 'EP-APOYOS')));
+  E.push(cL([0, h], [tot, h]), cL([0, 0], [tot, 0]));
+  r.Ls.forEach((L, i) => { // positivo por tramo
+    const a = xs[i] + apo, bb = xs[i + 1];
+    E.push(cL([a - 0.15, rec], [bb + 0.15, rec], 'EP-ACERO'), cT([(a + bb) / 2, rec + 0.03], r.Tm[i].arm, th, 'c'));
+    E.push(cD([a, -0.5], [bb, -0.5], [(a + bb) / 2, -0.62], th, m2(L)));
+  });
+  r.A.forEach((o, i) => { // negativos en apoyos
+    const ext = i === 0 || i === r.n, Lizq = r.Ls[i - 1] || 0, Lder = r.Ls[i] || 0, c = xs[i] + apo / 2;
+    const ia = i === 0 ? xs[0] + 0.05 : c - (ext ? 1 / 5 : 1 / 3) * Lizq - apo / 2, ib = i === r.n ? tot - 0.05 : c + (ext ? 1 / 5 : 1 / 3) * Lder + apo / 2;
+    E.push(cL([ia, h - rec], [ib, h - rec], 'EP-ACERO'), cT([c, h + 0.04], o.arm, th, 'c'));
+  });
+  E.push(cT([0, h + 0.4], `LOSA ${r.al ? 'ALIGERADA' : 'MACIZA'} h=${m2(h)} · vigueta típica`, th * 1.6));
+  // sección típica
+  const x0 = tot + 1.0;
+  if (r.al) {
+    E.push(cRect(x0, h - 0.05, 0.4, 0.05), cRect(x0, 0, 0.1, h - 0.05), cRect(x0 + 0.1, 0, 0.3, h - 0.05, 'EP-APOYOS'));
+    E.push(cB([x0 + 0.05, rec + 0.01], 0.006), cB([x0 + 0.05, h - rec - 0.01], 0.006), cL([x0, h - 0.025], [x0 + 0.4, h - 0.025], 'EP-ACERO'));
+    E.push(cT([x0 + 0.2, h + 0.08], 'SECCIÓN TÍPICA', th, 'c'), cT([x0 + 0.25, h / 3], 'ladrillo', th * 0.7, 'c'), cT([x0 + 0.2, -0.12], 'temperatura Ø1/4" @ 0.25', th * 0.7, 'c'));
+    E.push(cD([x0, -0.25], [x0 + 0.4, -0.25], [x0 + 0.2, -0.35], th * 0.8));
+  } else {
+    E.push(cRect(x0, 0, 1.0, h), cT([x0 + 0.5, h + 0.08], 'SECCIÓN (1 m)', th, 'c'));
+    for (let k = 0; k < 5; k++) E.push(cB([x0 + 0.1 + k * 0.2, rec], 0.005), cB([x0 + 0.1 + k * 0.2, h - rec], 0.005));
+  }
+  E.push(cD([x0 + 0.5, 0], [x0 + 0.5, h], [x0 + 0.65, h / 2], th * 0.8));
+  return { clave: 'LOSA', titulo: 'Losa', ancho: x0 + 1.5, alto: h + 0.6, ents: E };
+}
+
+// ---------- ESCALERA: perfil con pasos, losa inclinada y acero ----------
+function cadEscalera() {
+  const r = calcEsc(S.esc || E0), E = [], th = 0.06, P = +r.P, CP = +r.CP, t = +r.t, Ln = +r.Ln, n = Math.max(1, Math.round(Ln / P)), H = n * CP, rec = 0.025;
+  const ang = Math.atan2(H, n * P), dy = t / Math.cos(ang);
+  const pts = [[0, 0]]; for (let i = 0; i < n; i++) { pts.push([i * P, (i + 1) * CP], [(i + 1) * P, (i + 1) * CP]); }
+  pts.push([n * P, H - dy], [0, -dy]);
+  E.push(cP(pts, true));
+  const inf = [[0.05, -dy + rec + 0.02], [n * P - 0.05, H - dy + rec + 0.02]];
+  E.push(cP(inf, false, 'EP-ACERO'), cT([n * P / 2, (H - dy) / 2 - 0.15], `Ø${r.aP.id}" @ ${m2(r.aP.s / 100)} (inferior)`, th, 'c'));
+  const Lneg = Ln / 4, yS = (xx) => xx * H / (n * P) - rec - 0.02;
+  E.push(cL([0.05, yS(0.05)], [Lneg, yS(Lneg)], 'EP-ACERO'), cL([n * P - Lneg, yS(n * P - Lneg)], [n * P - 0.05, yS(n * P - 0.05)], 'EP-ACERO'));
+  E.push(cT([0, H + 0.2], `Ø${r.aN.id}" @ ${m2(r.aN.s / 100)} (negativo)  ·  temperatura Ø3/8" @ ${m2(r.sT / 100)}`, th));
+  E.push(cD([0, -dy - 0.3], [n * P, -dy - 0.3], [n * P / 2, -dy - 0.42], th, `Ln=${m2(n * P)}`), cD([n * P + 0.2, 0], [n * P + 0.2, H], [n * P + 0.35, H / 2], th));
+  E.push(cT([0, H + 0.45], `ESCALERA · paso ${m2(P)} · contrapaso ${m2(CP)} · garganta ${m2(t)}`, th * 1.6));
+  return { clave: 'ESC', titulo: 'Escalera', ancho: n * P + 1.2, alto: H + 0.8, ents: E };
+}
+
+// ---------- envío al puente ----------
+function elementoActualCAD() {
+  const v = vistaActual();
+  if (v === 'vigas') { const r = S.R.vigas.find((x) => x.key === S.sel.vigas); return r && cadViga(r); }
+  if (v === 'columnas') { const r = S.R.columnas.find((x) => x.key === S.sel.columnas); return r && cadColumna(r); }
+  if (v === 'zapatas') { const k = S.sel.zapatas || ZP.cur?.c1; return cadZapata(S.R.zapatas.find((x) => x.key === k)); }
+  if (v === 'losas') return cadLosa();
+  if (v === 'escaleras') return cadEscalera();
+  return null;
+}
+const urlCAD = () => (location.protocol.startsWith('http') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api/cad' : 'http://127.0.0.1:8765/api/cad');
+async function enviarCAD(dib, silencio) {
+  if (!dib) { if (!silencio) aviso('Elige una viga, columna, zapata, la losa o la escalera para dibujarla en AutoCAD (los muros todavía no).'); return; }
+  dib.capas = CAPAS; dib.nuevo = CAD.nuevo; CAD.nuevo = false;
+  try {
+    const res = await fetch(urlCAD(), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(dib) });
+    const r = await res.json();
+    if (r.error) throw new Error(r.error);
+    logLinea(`AutoCAD: ${dib.titulo} dibujada (${r.entidades} entidades) en ${r.dibujo}`);
+    $('#cadEst').textContent = '● Conectado a AutoCAD · ' + r.dibujo; $('#cadEst').className = 'ok';
+  } catch (e) {
+    $('#cadEst').textContent = '● Sin AutoCAD'; $('#cadEst').className = 'bad';
+    aviso(/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? 'Para dibujar en AutoCAD usa la app de escritorio EstructuraPro (el puente con ETABS/AutoCAD), con AutoCAD abierto.' : e.message);
+    if (CAD.vivo) { CAD.vivo = false; $('#cadVivo').checked = false; }
+  }
+}
+function cadAuto() { if (!CAD.vivo) return; clearTimeout(CAD.t); CAD.t = setTimeout(() => enviarCAD(elementoActualCAD(), true), 450); }
+async function dibujarTodosCAD() {
+  const v = vistaActual(), L = v === 'vigas' ? filtrados('vigas') : v === 'zapatas' ? S.R.zapatas : [];
+  if (!L.length) return aviso('«Dibujar todos» funciona en Vigas (las del piso elegido) y en Zapatas.');
+  logLinea(`AutoCAD: dibujando ${L.length} ${v}…`);
+  for (const r of L) await enviarCAD(v === 'vigas' ? cadViga(r) : cadZapata(r), true);
+}
+(function engancharCAD() {
+  const _v = elegirViga, _c = calcularC, _z = elegirZapata, _a = alCambiarViga;
+  elegirViga = function (...a) { const o = _v.apply(this, a); cadAuto(); return o; };
+  calcularC = async function (...a) { const o = await _c.apply(this, a); cadAuto(); return o; };
+  elegirZapata = function (...a) { const o = _z.apply(this, a); cadAuto(); return o; };
+  alCambiarViga = function (...a) { const o = _a.apply(this, a); cadAuto(); return o; };
+  window.addEventListener('hashchange', () => setTimeout(() => { if (['losas', 'escaleras'].includes(vistaActual())) cadAuto(); }, 60));
+  $('#cadVivo').addEventListener('change', (e) => { CAD.vivo = e.target.checked; if (CAD.vivo) enviarCAD(elementoActualCAD(), true); });
+  $('#cadUno').addEventListener('click', () => enviarCAD(elementoActualCAD()));
+  $('#cadTodos').addEventListener('click', dibujarTodosCAD);
+  $('#cadNuevo').addEventListener('click', () => { CAD.nuevo = true; enviarCAD(elementoActualCAD()); });
+  document.addEventListener('change', (e) => { if (CAD.vivo && e.target.closest('#v-losas, #v-escaleras')) cadAuto(); });
 })();
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------

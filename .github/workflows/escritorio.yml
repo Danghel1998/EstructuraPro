@@ -22,7 +22,7 @@ jobs:
         run: >
           pyinstaller --noconfirm --onefile --windowed --name EstructuraPro
           --icon escritorio/icono.ico --paths . --add-data "docs;docs"
-          --collect-submodules comtypes --hidden-import etabs_puente
+          --collect-submodules comtypes --hidden-import etabs_puente --hidden-import autocad_puente
           escritorio/app.py
       - uses: actions/upload-artifact@v4
         with:

@@ -130,9 +130,27 @@ class Manejador(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204)
         self._cabeceras()
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "*")
         self.end_headers()
+
+    def do_POST(self):
+        if not self.path.startswith("/api/cad"):
+            self.send_response(404)
+            self.end_headers()
+            return
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            datos = json.loads(self.rfile.read(n) or b"{}")
+            import autocad_puente
+            cuerpo = autocad_puente.dibujar(datos)
+        except Exception as e:  # noqa: BLE001
+            cuerpo = {"error": f"No se pudo dibujar en AutoCAD: {e}"}
+        out = json.dumps(cuerpo, default=str).encode("utf-8")
+        self.send_response(200)
+        self._cabeceras()
+        self.end_headers()
+        self.wfile.write(out)
 
     def do_GET(self):
         if self.path.startswith("/api/tablas"):
