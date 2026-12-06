@@ -341,7 +341,7 @@ namespace EstructuraProRevit
             {
                 var g = e.GetProperty(cara); int k = (int)N(g, "n"); double mm = N(g, "dbmm", 15.9);
                 if (k <= 0) continue;
-                int pc = (int)N(e, "porCapa", 0); if (pc <= 0) pc = k;
+                int pc = (int)N(g, "porCapa", 0); if (pc <= 0) pc = k;
                 int resto = k, capa = 0;
                 while (resto > 0 && capa < 4)
                 {
