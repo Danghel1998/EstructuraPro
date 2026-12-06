@@ -3403,7 +3403,7 @@ const CPRO = (function () {
       imprimirMemoriaZapatasProStyle();
     }
 
-return { calcularColumna, obtenerListaVarillas, init3DScene, update3DModel, actualizarMemoriaLive, get res() { return ultimoResultado; }, get hay3D() { return !!scene3D; } };
+return { calcularColumna, obtenerListaVarillas, barrasSeccion, getInfoVarilla, init3DScene, update3DModel, actualizarMemoriaLive, get res() { return ultimoResultado; }, get hay3D() { return !!scene3D; } };
 })();
 
 // ===================== EstructuraPro: lectura de ETABS y diseño =====================
@@ -4051,9 +4051,9 @@ function tablaMod(id, L) {
   if (id === 'zapatas') {
     const parte = {}; for (const [k, zd] of Object.entries(S.zd || {})) if (zd.tipo !== 'aislada' && zd.c2) parte[zd.c2] = k;
     return `<table class="stack"><thead><tr><th>Zapata</th><th>Columna</th><th class="n">P serv (t)</th><th>Diseño</th><th>Dimensiones (m)</th><th>Acero</th><th class="n">Acero (kg)</th><th>Estado</th></tr></thead><tbody>${L.map((r) => { const zd = S.zd?.[r.key], p = parte[r.key], pz = p && S.R.zapatas.find((z) => z.key === p);
-      const c = zd ? `<td><b>ZapatasPro · ${zd.tipo}</b>${zd.tipo !== 'aislada' ? ` con ${esc(S.R.zapatas.find((z) => z.key === zd.c2)?.lab || '')}` : ''}</td><td>${esc(zd.res.dims)} · h ${fx(getP(zd.data, zd.tipo === 'aislada' ? 'isolated.h' : zd.tipo === 'combinada' ? 'combined.h' : 'connected.h1'))}</td><td>${esc(zd.res.acero)}</td><td class="n">${fx(zd.res.kg, 1)}</td><td>${pill(zd.res.ok)}</td>`
+      const c = zd ? `<td><b>ZapatasPro · ${zd.tipo}</b>${zd.tipo !== 'aislada' ? ` con ${esc(S.R.zapatas.find((z) => z.key === zd.c2)?.lab || '')}` : ''}</td><td>${esc(zd.res.dims)} · h ${fx(getP(zd.data, zd.tipo === 'aislada' ? 'isolated.h' : zd.tipo === 'combinada' ? 'combined.h' : 'connected.h1'))}</td><td>${esc(zd.res.acero)}</td><td class="n">${fx(zd.res.kg, 1)}</td><td>${pill(zd.res.ok)}${zd.res.ok ? '' : solBtn(r.key)}</td>`
         : pz ? `<td colspan="4" class="mute">Incluida en ${esc(pz.lab)} (${S.zd[p].tipo})</td><td>${pill(S.zd[p].res.ok)}</td>`
-        : `<td class="mute">Prediseño ${r.straps.length ? (r.tipo === 'Esquinera' ? 'esquinera' : 'medianera') : 'centrada'}</td><td>${fx(r.L)} × ${fx(r.B)} · h ${fx(r.c.h)}</td><td>Ø${r.db}" @ ${m2s(r.fL.s)} / @ ${m2s(r.fB.s)}</td><td class="n">—</td><td>${pill(r.ok)}</td>`;
+        : `<td class="mute">Prediseño ${r.straps.length ? (r.tipo === 'Esquinera' ? 'esquinera' : 'medianera') : 'centrada'}</td><td>${fx(r.L)} × ${fx(r.B)} · h ${fx(r.c.h)}</td><td>Ø${r.db}" @ ${m2s(r.fL.s)} / @ ${m2s(r.fB.s)}</td><td class="n">—</td><td>${pill(r.ok)}${r.ok ? '' : solBtn(r.key)}</td>`;
       return fila(r, `<td><b>${esc(r.lab)}</b></td><td>${esc(r.col || '—')} ${r.sec.b}×${r.sec.h}${r.sec.sup ? ' <span class="warn">*</span>' : ''}</td><td class="n">${fx(r.CM.fz + r.CV.fz, 1)}</td>${c}`); }).join('')}</tbody></table>`;
   }
   if (id === 'vcim') return `<table class="stack"><thead><tr><th>Viga</th><th>Une</th><th class="n">Luz (m)</th><th class="n">b × h (m)</th><th class="n">Mu (t·m)</th><th>Superior</th><th>Inferior</th><th>Lateral por cara</th><th>Estribos Ø3/8"</th><th>Estado</th></tr></thead><tbody>${L.map((r) => fila(r, `<td><b>${esc(r.lab)}</b>${r.zp ? ' <span class="mute">(ZapatasPro)</span>' : ''}</td><td>${esc(r.from)} → ${esc(r.to)}</td><td class="n">${fx(r.S)}</td><td class="n">${fx(r.b)} × ${fx(r.h)}</td><td class="n">${fx(r.Mt, 1)}</td><td>${r.sup}</td><td>${r.inf}</td><td>${r.nl ? `${r.nl}Ø1/2"` : '—'}</td><td>${r.est}</td><td>${pill(r.ok)}</td>`)).join('')}</tbody></table>`;
@@ -4585,6 +4585,7 @@ function guardarZP() {
   S.zd[k] = { tipo: ZP.cur.tipo, c2: ZP.cur.c2, data: clon(ZP.ctl.data), res };
   for (const z of S.R.zapatas) { if (z.key === k || (ZP.cur.tipo !== 'aislada' && z.key === ZP.cur.c2)) z.okZP = res.ok; }
   S.R.vcim = (S.vcBase || []).map(vcEfectiva);
+  const pb = $('#zPredim'); if (pb) { pb.parentElement.querySelectorAll('.solb').forEach((x) => x.remove()); if (!res.ok) pb.insertAdjacentHTML('afterend', solBtn(k)); }
 }
 function recalcZP() { try { ZP.ctl.recalculateAndRender(); } catch (e) { console.error(e); aviso('ZapatasPro: ' + e.message); } guardarZP(); }
 
@@ -4683,7 +4684,7 @@ function renderZapatas() {
   <div class="seg">${TIPOS_Z.map(([t, n]) => `<button class="${cur.tipo === t ? 'on' : ''}" data-zt="${t}">${n}</button>`).join('')}</div>
   <div class="edit" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr))"><label>Columna 1${cur.tipo !== 'aislada' ? ' (la de borde)' : ''}<select id="zc1">${opt(cur.c1)}</select></label>${cur.tipo !== 'aislada' ? `<label>Columna 2<select id="zc2">${opt(cur.c2, cur.c1)}</select></label>` : ''}</div>
   <p id="zEstado" style="margin:4px 0 10px"></p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="zRecarga">Recargar datos de ETABS</button><button class="btn" id="zPredim">Predimensionar</button></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="zRecarga">Recargar datos de ETABS</button><button class="btn" id="zPredim">Predimensionar</button>${S.zd[cur.c1]?.res && !S.zd[cur.c1].res.ok ? solBtn(cur.c1) : ''}</div>
   <p class="mute" style="font-size:12.5px;margin:10px 0 0">Las cargas entran con tu convención: SXD → P, Mx = 0, My = MY; SYD → P, Mx = MX, My = 0${cur.tipo !== 'aislada' ? '. Si el par está en dirección Y, los ejes se giran para que la columna 1 quede al ras del borde' : ''}.</p>`;
   $$('[data-zt]', sec).forEach((b) => b.addEventListener('click', () => elegirZapata(cur.c1, b.dataset.zt)));
   $('#zc1').addEventListener('change', (e) => elegirZapata(e.target.value, cur.tipo));
@@ -4697,7 +4698,7 @@ function renderZapatas() {
   $('#zViews').innerHTML = vs.map(([v, n]) => `<button class="${ZP.view === v ? 'on' : ''}" data-zv="${v}">${n}</button>`).join('');
   $$('[data-zv]', sec).forEach((b) => b.addEventListener('click', () => { ZP.view = b.dataset.zv; $$('[data-zv]', sec).forEach((x) => x.classList.toggle('on', x === b)); pintarVista(); }));
   if (!$('#table_structural_tbody').children.length) recalcZP();
-  pintarVista(); pintarResultados();
+  pintarVista(); pintarResultados(); pintarPlatea();
 }
 function pintarTablaSola() { $('#zTabla').innerHTML = `<h3 style="margin-bottom:8px">Prediseño de zapatas</h3>` + tablaMod('zapatas', S.R.zapatas); dibujarPlanta('zapatas', S.R.zapatas, $('#zPlan')); }
 
@@ -4820,6 +4821,7 @@ async function calcularC(key) {
   S.cd[key] = { vals: leerFormC(), res: { rotulo: res.rotulo_acero, ratio: res.ratio_max, ok, est: est.rotulo_estribos, rho: res.ast_usado / res.ag * 100, b: res.input_data.b, h: res.input_data.h, extremo: $('#cExt').value, fallas } };
   r.okZP = ok;
   avisoColumna(key, res, ok, fallas);
+  if (VC.cView === 'sup') pintarSup();
   if (VC.cView === '3d' && CPRO.hay3D) CPRO.update3DModel(res.input_data.b, res.input_data.h, res.input_data.h_libre, res.input_data, res.estribos);
   pintarListaCols(); navHTML();
 }
@@ -4865,6 +4867,7 @@ function vistaC(v) {
   $$('#cVistas [data-cp]').forEach((p) => { p.hidden = p.dataset.cp !== v; });
   if (v === 'mem') CPRO.actualizarMemoriaLive();
   if (v === '3d') cargar3DC();
+  if (v === 'sup') pintarSup();
 }
 function cargar3DC() {
   const go = () => { try { CPRO.init3DScene(); const res = CPRO.res; if (res) CPRO.update3DModel(res.input_data.b, res.input_data.h, res.input_data.h_libre, res.input_data, res.estribos); } catch (e) { $('#three-container').textContent = 'La vista 3D no está disponible en este navegador.'; } };
@@ -4883,13 +4886,14 @@ function renderColumnasPro(soloEsqueleto) {
     <div class="card det" id="cSel"></div></div>
     <div class="card zapp"><div class="zform" id="cForm"><h3 id="cFormT">Datos</h3><fieldset><legend>Extremo de ETABS que se diseña</legend><div class="form"><label>Extremo<select id="cExt"><option value="Inf">Inferior (pie)</option><option value="Sup">Superior (cabeza)</option></select></label></div></fieldset>${CAMPOS_C.map(([t, fs]) => `<fieldset><legend>${t}</legend><div class="form">${fs.map(campo).join('')}</div></fieldset>`).join('')}</div>
     <div class="zres zrep"><div class="cbadges"><span id="badge-status-top" class="text-xs px-3 py-1 rounded-full font-bold"></span><span id="lbl-rotulo-acero" class="font-bold"></span><span id="lbl-ast-acero" class="text-slate-500 text-xs"></span></div>
-    <div class="seg sm" id="cViews">${[['pm', 'Diagramas P‑M'], ['planta', 'Sección'], ['corte', 'Elevación'], ['final', 'Plano final'], ['3d', 'Vista 3D'], ['ver', 'Verificaciones'], ['mem', 'Memoria']].map(([v, n]) => `<button data-cv="${v}">${n}</button>`).join('')}</div>
+    <div class="seg sm" id="cViews" style="flex-wrap:wrap;height:auto;gap:2px">${[['pm', 'Diagramas P‑M'], ['planta', 'Sección'], ['corte', 'Elevación'], ['final', 'Plano final'], ['3d', 'Vista 3D'], ['sup', 'Superficie P‑M‑M'], ['ver', 'Verificaciones'], ['mem', 'Memoria']].map(([v, n]) => `<button data-cv="${v}">${n}</button>`).join('')}</div>
     <div id="cVistas">
       <div data-cp="pm" class="cgrid"><figure><figcaption>Interacción P–M3 (h)</figcaption><canvas id="pm-canvas-m3" width="560" height="380"></canvas></figure><figure><figcaption>Interacción P–M2 (b)</figcaption><canvas id="pm-canvas-m2" width="560" height="380"></canvas></figure></div>
       <div data-cp="planta" hidden><canvas id="planta-canvas" width="600" height="420"></canvas></div>
       <div data-cp="corte" hidden><canvas id="corte-canvas" width="600" height="450"></canvas></div>
       <div data-cp="final" hidden><canvas id="final-canvas" width="640" height="560"></canvas></div>
       <div data-cp="3d" hidden><div id="three-container" style="width:100%;height:450px;background:#0f172a;border-radius:10px;overflow:hidden;color:#fff"></div></div>
+      <div data-cp="sup" hidden><div class="noprint" style="display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><label class="mute" style="font-size:13px">Ángulo del momento <input type="range" id="sup-ang" min="0" max="90" step="5" value="0" style="vertical-align:middle"></label><span class="mute" id="sup-info" style="font-size:12.5px"></span></div><div id="sup-container" style="width:100%;height:480px;background:#0f172a;border-radius:10px;overflow:hidden;color:#fff"></div><div class="scroll" id="sup-tabla" style="margin-top:8px"></div></div>
       <div data-cp="ver" hidden><div class="scroll"><table class="w-full text-xs ctab"><thead><tr><th>Combinación</th><th>Pu</th><th>Mu2</th><th>Mu3</th><th>φMn2</th><th>φMn3</th><th>Ratio</th><th>Estado</th></tr></thead><tbody id="tbody-combos"></tbody></table></div><div class="cgrid2"><div id="box-flexo-detalles" class="space-y-3 text-xs"></div><div id="box-estribos-detalles" class="space-y-1 text-xs"></div></div></div>
       <div data-cp="mem" hidden><div class="noprint" style="display:flex;gap:8px;margin-bottom:8px"><button class="btn pri" id="cPrint">Imprimir / PDF</button></div><iframe id="iframe-memoria-modal" title="Memoria de cálculo de la columna" style="width:100%;height:900px;border:1px solid var(--line);border-radius:10px;background:#fff"></iframe></div>
     </div></div></div>
@@ -4899,6 +4903,7 @@ function renderColumnasPro(soloEsqueleto) {
     $('#cForm').addEventListener('input', (e) => { if (e.target.id === 'cExt') return; if (e.target.id === 'col-modo-armadura') modoArmC(); recalc(); });
     $('#cForm').addEventListener('change', (e) => { if (e.target.id === 'cExt') { const r = S.R.columnas.find((x) => x.key === S.sel.columnas); const v = leerFormC(), n = valoresColumna(r, e.target.value); for (const k of Object.keys(n)) if (k.startsWith('etabs-')) v[k] = n[k]; v._extremo = e.target.value; escribirFormC(v); calcularC(r.key); } else if (e.target.tagName === 'SELECT') { if (e.target.id === 'col-modo-armadura') { modoArmC(); if (e.target.value === 'filas') prellenarFilas(); } recalc(); } });
     $$('#cViews [data-cv]', sec).forEach((b) => b.addEventListener('click', () => vistaC(b.dataset.cv)));
+    $('#sup-ang', sec).addEventListener('input', () => pintarSup());
     $('#cPrint').onclick = () => { try { $('#iframe-memoria-modal').contentWindow.print(); } catch (e) { aviso('La impresión no está disponible en este visor; abre la app desde GitHub Pages o con iniciar.bat.'); } };
     $('#cPiso').addEventListener('change', (e) => { S.piso.columnas = e.target.value; const L = filtrados('columnas'); if (!L.some((r) => r.key === S.sel.columnas)) elegirColumna((L.find((r) => !r.ok) || L[0]).key); else renderColumnasPro(true); });
     vistaC(VC.cView);
@@ -4975,6 +4980,12 @@ const EXPLICA = {
   'Flexocompresión': 'La sección no resiste la combinación de carga axial y momentos aun con el acero máximo que entra. Hay que dar más sección (o más resistencia de concreto).',
   'Cuantía': 'El acero está fuera del rango de 1 % a 6 % de la sección que exige la E.060 (21.6.3.1).',
   'Cortante': 'La fuerza cortante de diseño (por capacidad: 2·Mpr/hn, con el acero colocado) supera lo que dan el concreto y los estribos aun al espaciamiento mínimo.',
+  'Presión': 'El suelo recibe más presión de la que admite con el área de zapata actual.',
+  'Excentricidad': 'La resultante cae fuera del tercio medio: parte de la zapata dejaría de apoyar. Hay que ensanchar en esa dirección o equilibrar con otra zapata.',
+  'Corte en una dirección': 'El cortante a d de la cara de la columna supera lo que resiste el concreto de la zapata: falta peralte.',
+  'Punzonamiento': 'La columna tiende a atravesar la zapata: falta peralte o perímetro crítico.',
+  'Fuerza en viga': 'La reacción de la viga de conexión no es positiva: la zapata exterior no equilibra el momento.',
+  'Viga de conexión': 'La viga de conexión no cumple la ductilidad o el acero mínimo con las dimensiones actuales.',
   'Confinamiento Ash': 'El área de estribos de confinamiento no llega al mínimo Ash de pórticos especiales.',
 };
 function solucionesColumna(r) {
@@ -5045,17 +5056,50 @@ function aplicarEn(mod, g, c) {
   S.ov.vigas[g.key] = { ...(S.ov.vigas[g.key] || {}), tor: c.D.tipoTorsion === 'compatibilidad' ? 'compat' : 'equil' }; S.vd[g.key] = clon(D);
   const i = S.R.vigas.findIndex((x) => x.key === g.key); S.R.vigas[i] = disViga(g, {}); return S.R.vigas[i].ok;
 }
+function solucionesZapata(r) {
+  const o = ZP.ctl, cur = ZP.cur, base = { c1: cur.c1, tipo: cur.tipo, c2: cur.c2, data: clon(o.data) }, K0 = kpisZP(), cands = [];
+  const malo = (re) => K0.some((k) => !k.ok && re.test(k.t));
+  const evalC = (titulo, detalle, fn, tipo = base.tipo, c2 = base.c2, predim) => {
+    try {
+      let data;
+      if (tipo === base.tipo && c2 === base.c2) data = clon(base.data);
+      else { const p = datosZP(base.c1, tipo, c2); o.data = mezclar(clon(ZP.mod.DEFAULT_FOOTING_DATA), p.data); o.data.foundation.has_soil_study = base.data.foundation.has_soil_study; if (p.predim) { try { o['predimension' + p.predim](); } catch (e) {} } data = clon(o.data); }
+      o.data = data; if (predim) { try { o[predim](); } catch (e) {} }
+      if (fn) fn(o.data);
+      o.recalculateAndRender(); const res = resumenZP(), K = kpisZP(), d2 = clon(o.data);
+      cands.push({ titulo, detalle, ok: res.ok, tipo, c2, zdata: d2, info: `${res.dims} m · ${fx(res.kg, 0)} kg de acero`, quedan: K.filter((k) => !k.ok).map((k) => k.t) });
+    } catch (e) { console.error(e); }
+  };
+  const t = base.tipo, key = t === 'aislada' ? 'isolated' : t === 'combinada' ? 'combined' : 'connected';
+  const dim = (campos, dv) => (d) => campos.forEach((c) => { d[key][c] = +((+d[key][c] || 0) + dv).toFixed(3); });
+  const L = t === 'conectada' ? ['L1', 'B1', 'L2', 'B2'] : ['L', 'B'], Hs = t === 'conectada' ? ['h1', 'h2'] : ['h'];
+  evalC('Predimensionar con el motor de ZapatasPro', 'Vuelve a proponer dimensiones y peralte con las cargas actuales.', null, base.tipo, base.c2, 'predimension' + { aislada: 'Isolated', combinada: 'Combined', conectada: 'Connected' }[t]);
+  if (malo(/Presión|Excentricidad/) || !K0.some((k) => !k.ok)) {
+    for (const dv of [0.1, 0.2, 0.3]) evalC(`Agrandar la zapata ${dv * 100} cm por lado en planta`, 'Más área de apoyo: baja la presión y mejora la excentricidad.', dim(L, dv));
+    if (t !== 'conectada') { evalC('Alargar solo en X (+0.30 m)', 'Útil si la excentricidad o la presión mandan en la dirección X.', dim(['L'], 0.3)); evalC('Ensanchar solo en Y (+0.30 m)', 'Útil si manda la dirección Y.', dim(['B'], 0.3)); }
+  }
+  if (malo(/Corte|Punz|viga/i)) for (const dv of [0.05, 0.10, 0.15]) evalC(`Peralte +${dv * 100} cm`, 'Más peralte: sube el corte y el punzonamiento que resiste el concreto.', dim(Hs, dv));
+  if (t === 'conectada' && malo(/viga|positiva|Fuerza/i)) evalC('Zapata exterior 20 cm más larga', 'Un mayor largo L1 reduce la excentricidad de la columna de borde.', dim(['L1'], 0.2));
+  if (t !== 'combinada') { const c2 = sugerir(S.R.zapatas.find((z) => z.key === base.c1), 'combinada'); if (c2 && c2 !== base.c1) evalC(`Combinada con ${S.R.zapatas.find((z) => z.key === c2)?.lab || c2}`, 'Una sola zapata bajo dos columnas: la resultante cae más centrada.', null, 'combinada', c2); }
+  if (t !== 'conectada') { const c2 = sugerir(S.R.zapatas.find((z) => z.key === base.c1), 'conectada'); if (c2 && c2 !== base.c1) evalC(`Conectada con ${S.R.zapatas.find((z) => z.key === c2)?.lab || c2}`, 'La zapata exterior se une a una interior con una viga de conexión que equilibra el momento.', null, 'conectada', c2); }
+  o.data = clon(base.data); o.recalculateAndRender();
+  const pl = calcPlatea();
+  if (pl) cands.push({ titulo: 'Platea de cimentación bajo todas las columnas', detalle: 'Una sola losa de cimentación: reparte las cargas y absorbe diferencias entre columnas. Cuesta más concreto, pero evita zapatas que se tocan o se traslapan.', ok: pl.ok, platea: true, info: `${fx(pl.Lx)} × ${fx(pl.Ly)} m · h ${fx(pl.h)} m · Ø${pl.aX.id}" @ ${m2s(pl.aX.s)} (X) / @ ${m2s(pl.aY.s)} (Y) · ${fx(pl.kg, 0)} kg`, quedan: pl.ok ? [] : ['Revisa presión, punzonamiento o corte'] });
+  return cands;
+}
 function abrirSoluciones(mod, key) {
+  if (mod === 'zapatas') { if (!ZP.mod) { aviso('El motor de zapatas todavía está cargando; espera un momento.'); return; } if (ZP.cur?.c1 !== key) elegirZapata(key); }
   const r = S.R[mod].find((x) => x.key === key); if (!r) return;
   let fallas, cands;
   if (mod === 'columnas') { fallas = fallasColumna(r); cands = solucionesColumna(r); }
   else if (mod === 'vigas') { fallas = r.R.avisos.filter((a) => !/Ln\/h/.test(a)); cands = solucionesViga(r); }
+  else if (mod === 'zapatas') { fallas = kpisZP().filter((k) => !k.ok).map((k) => `${k.t}: ${k.v} (${k.r})`); cands = solucionesZapata(r); }
   else { fallas = [r.rmax > 1 && `Flexocompresión en el plano (ratio ${fx(r.rmax)})`, !r.okV && 'Cortante mayor que el máximo de la sección'].filter(Boolean); cands = solucionesMuro(r); }
   cands.sort((a, b) => b.ok - a.ok);
-  const gem = mod === 'muros' ? [] : gemelos(mod, r);
-  const nombre = { columnas: 'Columna', vigas: 'Viga', muros: 'Placa' }[mod];
+  const gem = mod === 'muros' || mod === 'zapatas' ? [] : gemelos(mod, r);
+  const nombre = { columnas: 'Columna', vigas: 'Viga', muros: 'Placa', zapatas: 'Zapata' }[mod];
   const m = document.createElement('div'); m.className = 'solm';
-  m.innerHTML = `<div class="solc" role="dialog" aria-label="Soluciones"><div class="solh"><div><h3>${nombre} ${esc(r.lab)} · ${esc(r.story)}</h3><div class="mute" style="font-size:13px">Qué falla y qué podemos hacer</div></div><button class="btn" data-x>Cerrar</button></div>
+  m.innerHTML = `<div class="solc" role="dialog" aria-label="Soluciones"><div class="solh"><div><h3>${nombre} ${esc(r.lab)}${r.story ? " · " + esc(r.story) : ""}</h3><div class="mute" style="font-size:13px">Qué falla y qué podemos hacer</div></div><button class="btn" data-x>Cerrar</button></div>
   <div class="solf">${fallas.map((f) => { const k = Object.keys(EXPLICA).find((x) => f.startsWith(x)); return `<div><b class="bad">✗ ${esc(f)}</b>${k ? `<div class="mute">${EXPLICA[k]}</div>` : ''}</div>`; }).join('') || '<div class="mute">Sin fallas registradas.</div>'}</div>
   <h3 style="margin:14px 0 6px;font-size:15px">Soluciones probadas con el mismo cálculo</h3>
   <div class="soll">${cands.map((c, i) => `<div class="soli ${c.ok ? 'ok1' : ''}"><div><b>${esc(c.titulo)}</b> ${pill(c.ok, c.ok ? 'Cumple' : 'Aún no cumple')}<div class="mute">${esc(c.detalle)}</div><div class="solinfo">${esc(c.info)}${c.quedan?.length ? `<br><span class="bad">${esc(c.quedan.slice(0, 2).join(' · '))}</span>` : ''}</div></div><button class="btn ${c.ok ? 'pri' : ''}" data-i="${i}">Aplicar</button></div>`).join('')}</div>
@@ -5067,11 +5111,15 @@ function abrirSoluciones(mod, key) {
   const ek = (e) => { if (e.key === 'Escape') cerrar(); };
   document.addEventListener('keydown', ek);
   m.addEventListener('click', (e) => { if (e.target === m || e.target.dataset.x !== undefined) cerrar(); });
-  m.querySelector('[data-ed]').onclick = () => { cerrar(); if (mod === 'columnas') elegirColumna(key); else if (mod === 'vigas') elegirViga(key); else { S.sel.muros = key; renderMod('muros'); } };
+  m.querySelector('[data-ed]').onclick = () => { cerrar(); if (mod === 'columnas') elegirColumna(key); else if (mod === 'vigas') elegirViga(key); else if (mod === 'zapatas') elegirZapata(key); else { S.sel.muros = key; renderMod('muros'); } };
   $$('[data-i]', m).forEach((b) => b.addEventListener('click', () => {
     const c = cands[+b.dataset.i]; cerrar();
     if (mod === 'columnas') { S.ov.columnas[key] = c.ov; delete S.cd[key]; const i = S.R.columnas.findIndex((x) => x.key === key); S.R.columnas[i] = disColumna(r, c.ov); delete S.R.columnas[i].okZP; elegirColumna(key); }
     else if (mod === 'vigas') { S.ov.vigas[key] = { ...(S.ov.vigas[key] || {}), tor: c.D.tipoTorsion === 'compatibilidad' ? 'compat' : 'equil' }; S.vd[key] = clon(c.D); const i = S.R.vigas.findIndex((x) => x.key === key); S.R.vigas[i] = disViga(r, {}); elegirViga(key); }
+    else if (mod === 'zapatas') {
+      if (c.platea) { S.cfg.platea = { v: 0 }; guardar(); renderZapatas(); }
+      else { if (S.cfg.platea) { delete S.cfg.platea; guardar(); S.R.zapatas.forEach((z) => { delete z.okZP; }); } ZP.cur = { c1: key, tipo: c.tipo, c2: c.c2 }; ZP.ctl.data = clon(c.zdata); recalcZP(); renderZapatas(); }
+    }
     else { S.ov.muros[key] = c.ov; const i = S.R.muros.findIndex((x) => x.key === key); S.R.muros[i] = disMuro(r, c.ov); S.sel.muros = key; renderMod('muros'); }
     let extra = ''; if (gem.length && $('#solTodos', m)?.checked) { let ok = 0; for (const g of gem) if (aplicarEn(mod, g, c)) ok++; extra = ` También en ${gem.length} piso(s) iguales (${ok} cumplen).`; }
     navHTML(); if (mod === 'vigas') { pintarListaVigas?.(); } aviso(`Aplicado en ${nombre.toLowerCase()} ${r.lab}: ${c.titulo}.${extra}`);
@@ -5081,7 +5129,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-sol]'); if (!b) return;
   e.stopPropagation(); e.preventDefault();
   const sec = b.closest('section.view'); const mod = sec ? sec.id.replace('v-', '') : '';
-  if (['columnas', 'vigas', 'muros'].includes(mod)) abrirSoluciones(mod, b.dataset.sol);
+  if (['columnas', 'vigas', 'muros', 'zapatas'].includes(mod)) abrirSoluciones(mod, b.dataset.sol);
 }, true);
 
 // ---------- LOSA UNIDIRECCIONAL CONTINUA (réplica de la hoja "Diseño de Losa": piso típico / azotea) ----------
@@ -5207,6 +5255,214 @@ function renderLosaLo2(sec) {
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(A), 'Losa'); XLSX.writeFile(wb, 'Diseno de losa.xlsx');
   });
   if (r) figLo2($('#fLo2', sec), r);
+}
+
+// ---------- PLATEA DE CIMENTACIÓN (prediseño por el método rígido) ----------
+// Una sola losa de cimentación bajo todas las columnas de la base. Presiones por flexión compuesta con
+// el momento de inercia de la platea, punzonamiento en cada columna y flexión por franjas. Es un prediseño:
+// para el diseño final conviene un modelo de la platea con resortes (SAFE / ETABS).
+function calcPlatea(op = {}) {
+  const cfg = S.cfg, Z = S.R.zapatas.filter((z) => S.geo?.P?.[z.key]);
+  if (Z.length < 2) return null;
+  const qa = cfg.qadm * 10, fsis = cfg.fsis || 1.33, fc = cfg.fc, fy = cfg.fy;
+  const col = Z.map((z) => ({ k: z.key, lab: z.lab, x: S.geo.P[z.key].x, y: S.geo.P[z.key].y, cx: z.cx, cy: z.cy, z }));
+  const xs = col.map((c) => c.x), ys = col.map((c) => c.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const lados = String(cfg.lind || '').split(',').filter(Boolean);
+  const cmin = (f) => col.filter((c) => Math.abs(f(c)) < 1e-6)[0] || col[0];
+  const ancla = (lado, borde, v, c, dim) => (lados.includes(lado) ? dLind(dim(c)) : v);
+  const calcCon = (v) => {
+    const ex0 = ancla('x0', x0, v, cmin((c) => c.x - x0), (c) => c.cx), ex1 = ancla('x1', x1, v, cmin((c) => c.x - x1), (c) => c.cx);
+    const ey0 = ancla('y0', y0, v, cmin((c) => c.y - y0), (c) => c.cy), ey1 = ancla('y1', y1, v, cmin((c) => c.y - y1), (c) => c.cy);
+    const X0 = x0 - ex0, X1 = x1 + ex1, Y0 = y0 - ey0, Y1 = y1 + ey1, Lx = X1 - X0, Ly = Y1 - Y0, A = Lx * Ly, xc = (X0 + X1) / 2, yc = (Y0 + Y1) / 2;
+    const Ix = Lx * Ly ** 3 / 12, Iy = Ly * Lx ** 3 / 12;
+    // presiones de una combinación (a,b,sx,sy = factores de CM, CV, SX, SY): esquinas con momentos sumados en valor absoluto (del lado seguro)
+    const caso = (a, b, sx, sy, W) => {
+      let P = 0, Mx = 0, My = 0, mxl = 0, myl = 0;
+      for (const c of col) {
+        const z = c.z, p = a * z.CM.fz + b * z.CV.fz + sx * z.SX.fz + sy * z.SY.fz; P += p; Mx += p * (c.y - yc); My += p * (c.x - xc);
+        mxl += Math.abs(a * z.CM.mx + b * z.CV.mx + sx * z.SX.mx + sy * z.SY.mx); myl += Math.abs(a * z.CM.my + b * z.CV.my + sx * z.SX.my + sy * z.SY.my);
+      }
+      const mX = Math.abs(Mx) + mxl, mY = Math.abs(My) + myl, q0 = P / A, dY = mX * (Ly / 2) / Ix, dX = mY * (Lx / 2) / Iy;
+      return { P, qmax: q0 + dX + dY, qmin: q0 - dX - dY, qm: q0, mX, mY, W };
+    };
+    return { X0, X1, Y0, Y1, Lx, Ly, A, xc, yc, Ix, Iy, caso };
+  };
+  let v = +op.v > 0 ? +op.v : 0.5, G = calcCon(v), serv = [];
+  const evalServ = () => SERV.map(([lab, a, b, sx, sy, sis]) => { const r = G.caso(a, b, sx, sy), lim = sis ? qa * fsis : qa; return { lab, ...r, lim, ok: r.qmax <= lim + 1e-9 && r.qmin >= -1e-9 }; });
+  serv = evalServ();
+  if (!op.v) for (let i = 0; i < 12 && !serv.every((s) => s.ok); i++) { v += 0.25; G = calcCon(v); serv = evalServ(); }
+  const cantX0 = x0 - G.X0, cantX1 = G.X1 - x1, cantY0 = y0 - G.Y0, cantY1 = G.Y1 - y1, vol = Math.max(cantX0, cantX1, cantY0, cantY1);
+  const ult = CB.map((c) => ({ lab: c[0], ...G.caso(c[1], c[2], c[3], c[4]) }));
+  const quMax = Math.max(...ult.map((u) => u.qmax)), quMed = Math.max(...ult.map((u) => u.qm));
+  const sfc = Math.sqrt(fc);
+  const punz = (h) => {
+    const d = h - 0.10, out = [];
+    for (const c of col) {
+      const dxl = c.x - G.X0, dxr = G.X1 - c.x, dyb = c.y - G.Y0, dyt = G.Y1 - c.y, ex = c.cx / 2 + d / 2, ey = c.cy / 2 + d / 2;
+      const l = dxl >= ex, r = dxr >= ex, b = dyb >= ey, t = dyt >= ey, wx = c.cx + d, wy = c.cy + d;
+      const bo = (l ? wy : 0) + (r ? wy : 0) + (b ? wx : 0) + (t ? wx : 0), lib = [l, r, b, t].filter((q) => !q).length;
+      const Pu = Math.max(...CB.map((q) => q[1] * c.z.CM.fz + q[2] * c.z.CV.fz + q[3] * c.z.SX.fz + q[4] * c.z.SY.fz));
+      const Vu = Math.max(0, Pu - quMax * wx * wy), cap = punzCap(fc, Math.max(bo, 0.5), d, Math.max(c.cx, c.cy) / Math.min(c.cx, c.cy), lib === 0 ? 40 : lib === 1 ? 30 : 20);
+      out.push({ lab: c.lab, Pu, Vu, cap, r: Vu / cap, ok: Vu <= cap, borde: lib });
+    }
+    return out;
+  };
+  const cort1 = (h) => { const d = h - 0.10, Vu = quMax * Math.max(0, vol - d), cap = 0.85 * 0.53 * sfc * 100 * d * 100 / 1000; return { Vu, cap, ok: Vu <= cap }; };
+  let h = 0.50, P = punz(h), C1 = cort1(h);
+  while (h < 2.0 - 1e-9 && (!P.every((q) => q.ok) || !C1.ok)) { h = +(h + 0.05).toFixed(2); P = punz(h); C1 = cort1(h); }
+  const d = (h - 0.10) * 100;
+  const sx = col.map((c) => c.x).sort((a, b) => a - b), sy = col.map((c) => c.y).sort((a, b) => a - b);
+  const sepMax = (a) => Math.max(0.5, ...a.slice(1).map((v2, i) => v2 - a[i]));
+  const Mvol = quMax * vol * vol / 2, MLx = quMed * sepMax(sx) ** 2 / 10, MLy = quMed * sepMax(sy) ** 2 / 10;
+  const bar = (As) => { for (const id of ['5/8', '3/4', '1']) { const s = Math.floor(Math.min(BARS[id].a * 100 / As, 3 * h * 100, 45) / 2.5) * 2.5; if (s >= 15) return { id, s }; } return { id: '1', s: 12.5 }; };
+  const Asmin = 0.0018 * 100 * h * 100;
+  const dis = (M) => { const As = Math.max(asReq(M, 100, d, fc, fy), Asmin); return { M, As, ...bar(As) }; };
+  const aX = dis(Math.max(Mvol, MLx)), aY = dis(Math.max(Mvol, MLy));
+  const kg = G.A * 0.785 * 2 * (aX.As + aY.As) * 1.1;
+  const okP = P.every((q) => q.ok), okS = serv.every((s) => s.ok), ok = okP && okS && C1.ok && h < 2.0 - 1e-9;
+  return { col, v, vol, ...G, h, d, serv, ult, quMax, punz: P, cort: C1, aX, aY, Asmin, kg, m3: G.A * h, okP, okS, ok, lind: lados };
+}
+function pintarPlatea() {
+  const top = $('#zTop'); if (!top) return;
+  let el = $('#zPlatea');
+  const pl = S.cfg.platea ? calcPlatea({ v: S.cfg.platea.v }) : null;
+  if (!pl) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'zPlatea'; top.insertAdjacentElement('afterend', el); }
+  S.R.zapatas.forEach((z) => { z.okZP = pl.ok; });
+  const f = (x, d = 2) => fx(x, d);
+  const W = 520, H = 330, k = Math.min((W - 60) / pl.Lx, (H - 60) / pl.Ly), X = (x) => 30 + (x - pl.X0) * k, Y = (y) => H - 30 - (y - pl.Y0) * k;
+  const esq = [[pl.X0, pl.Y0], [pl.X1, pl.Y0], [pl.X1, pl.Y1], [pl.X0, pl.Y1]], g = pl.serv.reduce((a, s) => (s.qmax / s.lim > a.qmax / a.lim ? s : a), pl.serv[0]);
+  const svg = `<svg viewBox="0 0 ${W} ${H}"><rect x="${X(pl.X0)}" y="${Y(pl.Y1)}" width="${pl.Lx * k}" height="${pl.Ly * k}" fill="color-mix(in srgb,var(--steel) 12%,transparent)" stroke="var(--steel)" stroke-width="2"/>${pl.col.map((c) => `<rect x="${X(c.x) - c.cx * k / 2}" y="${Y(c.y) - c.cy * k / 2}" width="${c.cx * k}" height="${c.cy * k}" fill="var(--ink)" opacity=".8"/>`).join('')}<text x="${X(pl.X0)}" y="${Y(pl.Y1) - 6}" style="font-size:11px">${f(pl.Lx)} m</text><text x="${X(pl.X1) + 6}" y="${Y((pl.Y0 + pl.Y1) / 2)}" style="font-size:11px">${f(pl.Ly)} m</text>${pl.lind.length ? '<text x="30" y="14" style="font-size:11px;fill:var(--bad)">Los bordes con lindero quedan a su distancia</text>' : ''}</svg>`;
+  el.innerHTML = `<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3 style="margin:0;flex:1">Platea de cimentación ${pill(pl.ok)}</h3><label class="mute" style="font-size:13px">Voladizo (m) <input id="plV" value="${esc(S.cfg.platea.v || '')}" placeholder="auto ${f(pl.v)}" style="width:80px"></label><button class="btn" id="plQuitar">Volver a zapatas</button></div>
+  <p class="mute" style="font-size:13px">Una sola losa bajo las ${pl.col.length} columnas, por el método rígido. Es un prediseño: para el diseño final modela la platea con resortes (SAFE o ETABS).</p>
+  <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"><div class="fig" style="max-width:640px">${svg}</div><div class="scroll">
+  <table><tbody><tr><td>Dimensiones en planta</td><td class="n"><b>${f(pl.Lx)} × ${f(pl.Ly)} m</b> (A = ${f(pl.A, 1)} m²)</td></tr><tr><td>Voladizo máx.</td><td class="n">${f(pl.vol)} m</td></tr><tr><td>Peralte (punzonamiento y corte)</td><td class="n"><b>h = ${f(pl.h)} m</b> · d = ${f(pl.d, 1)} cm</td></tr>
+  <tr><td>Acero en X, ambas caras</td><td class="n"><b>Ø${pl.aX.id}" @ ${m2s(pl.aX.s)}</b> (As ${f(pl.aX.As)} cm²/m)</td></tr><tr><td>Acero en Y, ambas caras</td><td class="n"><b>Ø${pl.aY.id}" @ ${m2s(pl.aY.s)}</b> (As ${f(pl.aY.As)} cm²/m)</td></tr>
+  <tr><td>Presión crítica</td><td class="n">${f(g.qmax / 10, 3)} kg/cm² ≤ ${f(g.lim / 10, 3)} (${esc(g.lab)}) ${pill(pl.okS)}</td></tr><tr><td>Punzonamiento (peor columna)</td><td class="n">${f(Math.max(...pl.punz.map((q) => q.r)) * 100, 0)} % ${pill(pl.okP)}</td></tr><tr><td>Corte en voladizo</td><td class="n">${f(pl.cort.Vu)} ≤ ${f(pl.cort.cap)} t/m ${pill(pl.cort.ok)}</td></tr>
+  <tr><td>Concreto · acero aprox.</td><td class="n">${f(pl.m3, 1)} m³ · ${f(pl.kg, 0)} kg</td></tr></tbody></table></div></div>
+  <p class="mute" style="font-size:12.5px;margin:8px 0 0">Flexión: voladizo qu·v²/2 y tramos interiores qu·L²/10 por metro de franja; los momentos locales de ETABS se suman en valor absoluto (del lado seguro). Si pones un voladizo, se usa tal cual; si lo dejas en blanco, la app lo aumenta hasta que la presión cumpla.</p></div>`;
+  $('#plQuitar').onclick = () => { delete S.cfg.platea; guardar(); S.zd = {}; S.R.zapatas.forEach((z) => { delete z.okZP; }); elegirZapata(ZP.cur.c1, undefined, undefined, true); navHTML(); aviso('Se volvió al diseño por zapatas.'); };
+  $('#plV').onchange = (e) => { const x = num(e.target.value); S.cfg.platea = { v: x > 0 ? x : 0 }; guardar(); pintarPlatea(); navHTML(); };
+  navHTML();
+}
+
+// ---------- SUPERFICIE DE INTERACCIÓN 3D (P – M2 – M3) con el armado real de la columna ----------
+function supCalcular(res) {
+  const inp = res.input_data, b = +inp.b, h = +inp.h, fc = +inp.fc, fy = +inp.fy, rec = inp.rec ?? 4, dbe = inp.db_est ?? 0.95, Es = 2e6, ey = fy / Es;
+  const bars = CPRO.barrasSeccion(inp, b, h, rec, dbe), beta1 = fc <= 280 ? 0.85 : Math.max(0.65, 0.85 - 0.05 * (fc - 280) / 70);
+  const ast = bars.reduce((s, q) => s + q.area, 0), po = 0.85 * fc * (b * h - ast) + fy * ast, phiPnMax = 0.65 * 0.8 * po / 1000, xc = b / 2, yc = h / 2;
+  const cor = [[0, 0], [b, 0], [b, h], [0, h]];
+  const clip = (P, ux, uy, lim) => { // se queda con los puntos cuya coordenada s = (x−xc)ux + (y−yc)uy ≥ lim
+    const out = []; for (let i = 0; i < P.length; i++) {
+      const A = P[i], B = P[(i + 1) % P.length], sa = (A[0] - xc) * ux + (A[1] - yc) * uy - lim, sb = (B[0] - xc) * ux + (B[1] - yc) * uy - lim;
+      if (sa >= 0) out.push(A);
+      if ((sa >= 0) !== (sb >= 0)) { const t = sa / (sa - sb); out.push([A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])]); }
+    } return out;
+  };
+  const NT = 24, tc = [3, 1.5, 1.0]; for (let t = 0.96; t > 0.03; t -= 0.04) tc.push(t);
+  const anillos = []; // por ángulo: lista de [P, M2, M3] de mayor a menor c
+  for (let i = 0; i < NT; i++) {
+    const ang = i * 2 * Math.PI / NT, ux = Math.cos(ang), uy = Math.sin(ang), ss = cor.map((p) => (p[0] - xc) * ux + (p[1] - yc) * uy), sMax = Math.max(...ss), D = sMax - Math.min(...ss), pts = [];
+    for (const k of tc) {
+      const c = k * D, a = Math.min(beta1 * c, D), poly = clip(cor, ux, uy, sMax - a);
+      let Ac = 0, cx = 0, cy = 0; for (let j = 0; j < poly.length; j++) { const p = poly[j], q = poly[(j + 1) % poly.length], cr = p[0] * q[1] - q[0] * p[1]; Ac += cr; cx += (p[0] + q[0]) * cr; cy += (p[1] + q[1]) * cr; }
+      Ac /= 2; if (Math.abs(Ac) > 1e-9) { cx /= 6 * Ac; cy /= 6 * Ac; } Ac = Math.abs(Ac);
+      const Cc = 0.85 * fc * Ac; let P = Cc, M3 = Cc * (yc - cy), M2 = Cc * (xc - cx), eMin = 1;
+      for (const q of bars) {
+        const dist = sMax - ((q.x - xc) * ux + (q.y - yc) * uy), es = 0.003 * (c - dist) / c; eMin = Math.min(eMin, es);
+        let fs = Math.max(-fy, Math.min(fy, es * Es)); if (dist < a && fs > 0) fs -= 0.85 * fc;
+        const F = q.area * fs; P += F; M3 += F * (yc - q.y); M2 += F * (xc - q.x);
+      }
+      const et = -Math.min(eMin, 0), phi = et <= ey ? 0.65 : et >= 0.005 ? 0.9 : 0.65 + 0.25 * (et - ey) / (0.005 - ey);
+      pts.push([Math.min(phi * P / 1000, phiPnMax), phi * M2 / 1e5, phi * M3 / 1e5]);
+    }
+    anillos.push(pts);
+  }
+  const Pt = -0.9 * fy * ast / 1000;
+  return { anillos, NT, Pt, Pmax: phiPnMax, b, h, ast };
+}
+// radio del contorno φMn a una carga P y a una dirección de momento (rad, en el plano M2–M3)
+function supRadio(S3, P, dir) {
+  if (P > S3.Pmax) return 0; if (P < S3.Pt) return 0;
+  const poli = [];
+  for (const pts of S3.anillos) {
+    let m = null;
+    for (let j = 0; j < pts.length - 1; j++) { const a = pts[j], b = pts[j + 1]; if ((a[0] - P) * (b[0] - P) <= 0) { const t = a[0] === b[0] ? 0 : (P - a[0]) / (b[0] - a[0]); m = [a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])]; break; } }
+    if (!m) { const u = pts.at(-1), t = (P - u[0]) / (S3.Pt - u[0]); m = P < u[0] ? [u[1] * (1 - t), u[2] * (1 - t)] : [pts[0][1], pts[0][2]]; }
+    poli.push(m);
+  }
+  const dx = Math.cos(dir), dy = Math.sin(dir); let R = 0;
+  for (let i = 0; i < poli.length; i++) {
+    const A = poli[i], B = poli[(i + 1) % poli.length], ex = B[0] - A[0], ey2 = B[1] - A[1], den = dx * ey2 - dy * ex;
+    if (Math.abs(den) < 1e-12) continue; const t = (A[0] * dy - A[1] * dx) / -den * -1, s = ((A[0]) * ey2 - (A[1]) * ex) / (dx * ey2 - dy * ex) * -1;
+    // resolver A + u·E = r·d  →  r = (A × E)/(d × E)·(−1) con u ∈ [0,1]
+    const r = (A[0] * ey2 - A[1] * ex) / (-den) * -1, u = (A[0] * dy - A[1] * dx) / (-den) * -1;
+    void t; void s; if (u >= -1e-9 && u <= 1 + 1e-9 && r > 0) R = Math.max(R, r);
+  }
+  return R;
+}
+function supRatio(S3, P, M2, M3) {
+  const axial = P > 0 ? P / S3.Pmax : P < 0 ? P / S3.Pt : 0; let r = 0;
+  for (const [s2, s3] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const m2 = s2 * Math.abs(M2), m3 = s3 * Math.abs(M3), m = Math.hypot(m2, m3); if (m < 1e-9) continue;
+    const R = supRadio(S3, P, Math.atan2(m3, m2)); r = Math.max(r, R > 0 ? m / R : 99);
+  }
+  return Math.max(r, axial);
+}
+function supAsegurarThree() {
+  if (window.THREE && THREE.OrbitControls) return Promise.resolve();
+  const sc = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+  return sc('vendor/three-r128.min.js').then(() => sc('vendor/OrbitControls-r128.js'));
+}
+function pintarSup() {
+  const box = $('#sup-container'), res = CPRO.res; if (!box || !res) return;
+  let S3; try { S3 = supCalcular(res); } catch (e) { box.textContent = 'No se pudo calcular la superficie: ' + e.message; return; }
+  const combos = (res.combos_e060 || []).map((c) => ({ ...c, rs: supRatio(S3, c.P, c.M2, c.M3) }));
+  const tb = $('#sup-tabla'); if (tb) {
+    const peor = [...combos].sort((a, b) => b.rs - a.rs).slice(0, 8);
+    tb.innerHTML = `<table class="w-full text-xs ctab"><thead><tr><th>Combinación</th><th>Pu (t)</th><th>Mu2</th><th>Mu3</th><th>Ratio ColumnasPro</th><th>Ratio superficie</th><th>Estado</th></tr></thead><tbody>${peor.map((c) => { const dif = (c.ratio <= 1) !== (c.rs <= 1); return `<tr><td>${esc(c.nombre)}</td><td class="n">${fx(c.P, 1)}</td><td class="n">${fx(Math.abs(c.M2))}</td><td class="n">${fx(Math.abs(c.M3))}</td><td class="n">${fx(c.ratio)} <span class="mute">${esc(c.metodo)}</span></td><td class="n ${c.rs <= 1 ? '' : 'bad'}">${fx(c.rs)}</td><td>${pill(c.rs <= 1)}${dif ? ' <span class="warn">distinto a ColumnasPro</span>' : ''}</td></tr>`; }).join('')}</tbody></table><p class="mute" style="font-size:12.5px">Se calcula con el armado real (cada barra en su posición) y 24 direcciones del eje neutro. La aprobación sigue siendo la de ColumnasPro (Bresler / contorno lineal); si la superficie opina distinto se marca aquí para que lo revises.</p>`;
+  }
+  supAsegurarThree().then(() => {
+    let V = box._sup;
+    if (!V) {
+      const W = box.clientWidth || 700, H = box.clientHeight || 480, scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45, W / H, 0.1, 200), ren = new THREE.WebGLRenderer({ antialias: true });
+      ren.setSize(W, H); ren.setPixelRatio(Math.min(2, devicePixelRatio || 1)); box.innerHTML = ''; box.appendChild(ren.domElement);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.7)); const dl = new THREE.DirectionalLight(0xffffff, 0.6); dl.position.set(8, 14, 10); scene.add(dl);
+      const ctl = new THREE.OrbitControls(cam, ren.domElement); cam.position.set(15, 9, 17); ctl.target.set(0, 5, 0);
+      V = box._sup = { scene, cam, ren, ctl, g: new THREE.Group() }; scene.add(V.g);
+      const loop = () => { if (!document.body.contains(box)) return; if (box.offsetParent) { V.ctl.update(); V.ren.render(V.scene, V.cam); } requestAnimationFrame(loop); }; loop();
+      new ResizeObserver(() => { const w = box.clientWidth, hh = box.clientHeight; if (w && hh) { V.ren.setSize(w, hh); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix(); } }).observe(box);
+    }
+    while (V.g.children.length) { const o = V.g.children.pop(); o.geometry?.dispose?.(); }
+    const Mm = Math.max(...S3.anillos.flat().map((p) => Math.max(Math.abs(p[1]), Math.abs(p[2]))), 1e-6), sM = 8 / Mm, sP = 10 / (S3.Pmax - S3.Pt), P0 = -S3.Pt * sP;
+    const pos3 = (P, M2, M3) => new THREE.Vector3(M2 * sM, (P - S3.Pt) * sP, M3 * sM);
+    const rings = S3.anillos[0].length, NT = S3.NT, pos = [], idx = [];
+    for (let j = 0; j < rings; j++) for (let i = 0; i < NT; i++) { const p = S3.anillos[i][j], v = pos3(p[0], p[1], p[2]); pos.push(v.x, v.y, v.z); }
+    const tip = pos.length / 3; { const v = pos3(S3.Pt, 0, 0); pos.push(v.x, v.y, v.z); }
+    const top = pos.length / 3; { const v = pos3(S3.Pmax, 0, 0); pos.push(v.x, v.y, v.z); }
+    for (let j = 0; j < rings - 1; j++) for (let i = 0; i < NT; i++) { const a = j * NT + i, b2 = j * NT + (i + 1) % NT, c = (j + 1) * NT + i, d = (j + 1) * NT + (i + 1) % NT; idx.push(a, b2, c, b2, d, c); }
+    for (let i = 0; i < NT; i++) { idx.push((rings - 1) * NT + i, (rings - 1) * NT + (i + 1) % NT, tip); idx.push(i, top, (i + 1) % NT); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    V.g.add(new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ color: 0x5b9bd5, transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false })));
+    const lm = new THREE.LineBasicMaterial({ color: 0x9cc3ee, transparent: true, opacity: 0.55 });
+    for (let j = 0; j < rings; j += 2) { const pts = []; for (let i = 0; i <= NT; i++) { const p = S3.anillos[i % NT][j]; pts.push(pos3(p[0], p[1], p[2])); } V.g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lm)); }
+    for (let i = 0; i < NT; i += 2) { const pts = S3.anillos[i].map((p) => pos3(p[0], p[1], p[2])); pts.push(pos3(S3.Pt, 0, 0)); V.g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lm)); }
+    // ejes: P (vertical), M2 (x), M3 (z)
+    const eje = (a, b, col) => V.g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color: col })));
+    eje(pos3(S3.Pt, 0, 0), pos3(S3.Pmax * 1.05, 0, 0), 0xffffff); eje(new THREE.Vector3(-8.5, P0, 0), new THREE.Vector3(8.5, P0, 0), 0xf0b429); eje(new THREE.Vector3(0, P0, -8.5), new THREE.Vector3(0, P0, 8.5), 0x4ade80);
+    const rot = (txt, v, col) => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const x = cv.getContext('2d'); x.fillStyle = col; x.font = 'bold 30px sans-serif'; x.fillText(txt, 6, 42); const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true })); sp.scale.set(4, 1, 1); sp.position.copy(v); V.g.add(sp); };
+    rot(`P (t)  máx ${fx(S3.Pmax, 0)}`, new THREE.Vector3(0.5, (S3.Pmax - S3.Pt) * sP + 0.8, 0), '#fff'); rot(`M2 (t·m)  ±${fx(Mm, 1)}`, new THREE.Vector3(8.5, P0 + 0.6, 0), '#f0b429'); rot(`M3 (t·m)  ±${fx(Mm, 1)}`, new THREE.Vector3(0.2, P0 + 0.6, 8.5), '#4ade80'); rot(`tracción ${fx(S3.Pt, 0)}`, new THREE.Vector3(0.5, -0.6, 0), '#bbb');
+    // puntos de las combinaciones (valores absolutos, primer cuadrante)
+    const sg = new THREE.SphereGeometry(0.16, 12, 12);
+    for (const c of combos) { const m = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: c.rs <= 1 ? 0x22c55e : 0xef4444 })); m.position.copy(pos3(c.P, Math.abs(c.M2), Math.abs(c.M3))); V.g.add(m); }
+    // plano de corte a un ángulo del momento (deslizador)
+    const sl = $('#sup-ang'), al = (+(sl?.value ?? 0)) * Math.PI / 180, cut = [];
+    for (let k = 0; k <= 60; k++) { const P = S3.Pt + (S3.Pmax - S3.Pt) * k / 60, R = supRadio(S3, P, al); cut.push(pos3(P, R * Math.cos(al), R * Math.sin(al))); }
+    V.g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cut), new THREE.LineBasicMaterial({ color: 0xfacc15, linewidth: 3 })));
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(10, (S3.Pmax - S3.Pt) * sP), new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.08, side: THREE.DoubleSide })); pl.rotation.y = -al; pl.position.set(0, (S3.Pmax - S3.Pt) * sP / 2, 0);
+    pl.geometry.translate(5, 0, 0); V.g.add(pl);
+    $('#sup-info') && ($('#sup-info').textContent = `Corte a ${Math.round(al * 180 / Math.PI)}° del eje M2 (0° = flexión solo en M2, 90° = solo en M3). Esferas: verde = dentro de la superficie, roja = fuera.`);
+  }).catch(() => { box.textContent = 'No se pudo cargar la librería 3D (sin conexión).'; });
 }
 
 // ===================== Panel lateral: modelo ETABS en 3D =====================
