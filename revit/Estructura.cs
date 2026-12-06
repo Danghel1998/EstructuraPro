@@ -52,6 +52,7 @@ namespace EstructuraProRevit
             try { raiz = JsonDocument.Parse(File.ReadAllText(f)).RootElement; }
             catch (Exception ex) { TaskDialog.Show("EstructuraPro", "No se pudo leer el archivo:\n" + ex.Message); return Result.Failed; }
             var lista = raiz.GetProperty(columnas ? "columnas" : "vigas");
+            anclajes = 0;
             if (columnas) { zMinCol = double.MaxValue; zMaxCol = double.MinValue; foreach (var c0 in lista.EnumerateArray()) { zMinCol = Math.Min(zMinCol, N(c0, "z0")); zMaxCol = Math.Max(zMaxCol, N(c0, "z1")); } }
             int creados = 0, conjuntos = 0;
             using (var t = new Transaction(doc, "EstructuraPro · " + (columnas ? "columnas" : "vigas")))
@@ -88,6 +89,7 @@ namespace EstructuraProRevit
                 t.Commit();
             }
             TaskDialog.Show("EstructuraPro", $"Listo: {creados} {(columnas ? "columnas" : vc ? "vigas de cimentación" : "vigas")} y {conjuntos} conjuntos de acero.\n" +
+                (columnas ? $"Varillas ancladas hasta la parrilla de la zapata: {anclajes} (si dice 0, el complemento o el envío son antiguos).\n" : "") +
                 (columnas ? "Después pulsa «Vigas (último envío)»." : "") + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
             VistaAceros.Preparar(uidoc, false);
             return Result.Succeeded;
@@ -210,6 +212,7 @@ namespace EstructuraProRevit
             return cs;
         }
 
+        static int anclajes = 0;
         static double zMinCol = double.MaxValue, zMaxCol = double.MinValue;
 
         static string IdBarra(double mm) => mm < 8.5 ? "8mm" : mm < 11 ? "3/8" : mm < 14 ? "1/2" : mm < 17.5 ? "5/8" : mm < 22 ? "3/4" : mm < 30 ? "1" : "1-3/8";
@@ -234,7 +237,7 @@ namespace EstructuraProRevit
                     var cv = new List<Curve>();
                     bool gBase = Math.Abs(z0 - zMinCol) < 0.01, gTope = Math.Abs(z1 - zMaxCol) < 0.01;
                     double prof = N(e, "prof", 0), zb = (gBase && prof > 0) ? z0 - prof + mm / 2000.0 : z0 + rec;   // anclaje hasta la parrilla de la zapata
-                    if (gBase) cv.Add(Line.CreateBound(Q(zb, leg), Q(zb, 0)));
+                    if (gBase) { cv.Add(Line.CreateBound(Q(zb, leg), Q(zb, 0))); if (prof > 0) anclajes++; }
                     cv.Add(Line.CreateBound(Q(zb, 0), Q(z1 - rec, 0)));
                     if (gTope) cv.Add(Line.CreateBound(Q(z1 - rec, 0), Q(z1 - rec, leg)));
                     try
