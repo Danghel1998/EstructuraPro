@@ -87,8 +87,9 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
       <button class="btn wide" id="cadNuevo">Dibujar en un dibujo nuevo</button></div>
     <div class="cadbox"><h3>Revit 2027</h3><div id="rvtEst" class="mute">Zapatas con su acero</div>
       <button class="btn wide" id="rvtZap">Enviar zapatas a Revit</button>
-      <button class="btn wide" id="rvtCV">Enviar columnas y vigas a Revit</button>
-      <div class="mute" style="font-size:11.5px;margin-top:4px">Luego, en Revit: pestaña <b>EstructuraPro</b> → <b>Zapatas (último envío)</b>.</div></div>
+      <button class="btn wide" id="rvtCol">Enviar columnas a Revit</button>
+      <button class="btn wide" id="rvtVig">Enviar vigas a Revit</button>
+      <div class="mute" style="font-size:11.5px;margin-top:4px">Luego, en Revit: pestaña <b>EstructuraPro</b> → <b>Zapatas</b>, <b>Columnas</b> o <b>Vigas (último envío)</b>.</div></div>
     <ul class="notas">
       <li>Leer de ETABS usa el ETABS que tengas abierto con el análisis corrido (puente de la app de escritorio).</li>
       <li>También puedes exportar las tablas a Excel desde ETABS (File → Export → ETABS Tables to Excel) y cargarlas aquí.</li>
@@ -5602,16 +5603,17 @@ function revitVigas() {
   }
   return out.length ? { archivo: 'vigas.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm', fc: S.cfg.fc, fy: S.cfg.fy, vigas: out } : null;
 }
-async function enviarRevitEstructura() {
-  const lista = [revitColumnas(), revitVigas()].filter(Boolean); if (!lista.length) { aviso('Primero carga un modelo con columnas y vigas diseñadas.'); return; }
-  const url = urlCAD().replace('/api/cad', '/api/revit'); let ok = 0;
-  for (const d of lista) {
-    try { const r = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(d) })).json(); if (r.error) throw new Error(r.error); ok++; logLinea(`Revit: ${d.archivo} guardado en ${r.ruta}`); }
-    catch (e) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' })); a.download = d.archivo; a.click(); logLinea('Revit: sin la app de escritorio, se descargó ' + d.archivo); }
-  }
-  if (ok) { $('#rvtEst').textContent = '● columnas y vigas enviadas'; $('#rvtEst').className = 'ok'; logLinea('En Revit pulsa EstructuraPro → Columnas, luego Vigas.'); }
+async function enviarRevitUno(que) {
+  const d = que === 'columnas' ? revitColumnas() : revitVigas(); if (!d) { aviso('Primero carga un modelo con ' + que + ' diseñadas.'); return; }
+  const url = urlCAD().replace('/api/cad', '/api/revit');
+  try {
+    const r = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(d) })).json(); if (r.error) throw new Error(r.error);
+    $('#rvtEst').textContent = '● ' + que + ' enviadas'; $('#rvtEst').className = 'ok';
+    logLinea(`Revit: ${d.archivo} guardado en ${r.ruta}. En Revit pulsa EstructuraPro → ${que === 'columnas' ? 'Columnas' : 'Vigas'} (último envío).`);
+  } catch (e) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' })); a.download = d.archivo; a.click(); logLinea('Revit: sin la app de escritorio, se descargó ' + d.archivo); }
 }
-$('#rvtCV').addEventListener('click', enviarRevitEstructura);
+$('#rvtCol').addEventListener('click', () => enviarRevitUno('columnas'));
+$('#rvtVig').addEventListener('click', () => enviarRevitUno('vigas'));
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------
 function modeloEjemplo() {
