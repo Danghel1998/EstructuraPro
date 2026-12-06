@@ -828,6 +828,7 @@ function metrado(D, R) {
       const sConfGeom = Math.min(s1, s2, s3);
       let soFinalCm = Math.min(sConfGeom, Math.floor(sCorteCm));
       soFinalCm = Math.max(5, Math.trunc(soFinalCm));
+      if (p.soMaxCm > 0) soFinalCm = Math.max(5, Math.min(soFinalCm, Math.trunc(p.soMaxCm)));
 
       const numEstConf = Math.ceil((loFinalM * 100.0) / soFinalCm);
 
@@ -995,7 +996,7 @@ function metrado(D, R) {
         const porCapacidad = String(data.vu_fuente || 'capacidad') === 'capacidad';
         const capInfo = { mpr3: round(mpr3, 2), mpr2: round(mpr2, 2), ve3: round(ve3, 2), ve2: round(ve2, 2), hn: hnM, usada: porCapacidad };
 
-        const baseEst = { dbLongCm, dbEstCm, nRamas, nRamasB, puMinTon, fc, fy, rec, hLibre };
+        const baseEst = { dbLongCm, dbEstCm, nRamas, nRamasB, puMinTon, fc, fy, rec, hLibre, soMaxCm: cleanFloat(data.s_conf_max, 0) };
         let estribosInfo;
         if (porCapacidad) {
           const eH = calcularAceroTransversalE060({ ...baseEst, b, h, vuActuanteTon: ve3 });     // V paralelo a h
@@ -1942,6 +1943,7 @@ const CPRO = (function () {
       const sConfGeom = Math.min(s1, s2, s3);
       let soFinalCm = Math.min(sConfGeom, Math.floor(sCorteCm));
       soFinalCm = Math.max(5, Math.trunc(soFinalCm));
+      if (p.soMaxCm > 0) soFinalCm = Math.max(5, Math.min(soFinalCm, Math.trunc(p.soMaxCm)));
 
       const numEstConf = Math.ceil((loFinalM * 100.0) / soFinalCm);
 
@@ -2114,7 +2116,7 @@ const CPRO = (function () {
         const porCapacidad = String(data.vu_fuente || 'capacidad') === 'capacidad';
         const capInfo = { mpr3: round(mpr3, 2), mpr2: round(mpr2, 2), ve3: round(ve3, 2), ve2: round(ve2, 2), hn: hnM, usada: porCapacidad };
 
-        const baseEst = { dbLongCm, dbEstCm, nRamas, nRamasB, puMinTon, fc, fy, rec, hLibre };
+        const baseEst = { dbLongCm, dbEstCm, nRamas, nRamasB, puMinTon, fc, fy, rec, hLibre, soMaxCm: getVal('col-s-max', 0) };
         let estribosInfo;
         if (porCapacidad) {
           const eH = calcularAceroTransversalE060({ ...baseEst, b, h, vuActuanteTon: ve3 });     // V paralelo a h
@@ -2378,6 +2380,7 @@ const CPRO = (function () {
         vu_actuante: getVal('col-vu', 12.50),
         vu_fuente: document.getElementById('col-vu-fuente') ? document.getElementById('col-vu-fuente').value : 'capacidad',
         n_ramas_b: getVal('col-nramas-b', 2),
+        s_conf_max: getVal('col-s-max', 0),
         etabs: etabs
       };
 
@@ -3649,7 +3652,7 @@ const OPC_COL = DB_COL.flatMap((db) => N_COL.map((n) => ({ n, db, as: n * getInf
 function cabeCol(n, db, b, h, rec) { const { nB, nH } = repartoUniforme(n, b, h); const lib = (lado, k) => (lado - 2 * (rec + 0.95) - db) / (k + 1) - db; return lib(b, nB) >= Math.max(4, 1.5 * db) && lib(h, nH) >= Math.max(4, 1.5 * db); }
 function disColumna(base, ov) {
   const cfg = S.cfg, b = ov.b || base.sec.b, h = ov.h || base.sec.h, Ag = b * h;
-  const dat = (n, db, nr, nrb) => ({ b, h, fc: cfg.fc, fy: cfg.fy, rec: cfg.rec, h_libre: base.hl, modo_armadura: ov.filas ? 'filas' : 'uniforme', filas: ov.filas, num_varillas: n, db_long: db, db_est: ov.dbe || 0.95, n_ramas: nr, n_ramas_b: nrb, vu_fuente: ov.vu ? 'manual' : 'capacidad', vu_actuante: ov.vu || 0, combos: base.combos });
+  const dat = (n, db, nr, nrb) => ({ b, h, fc: cfg.fc, fy: cfg.fy, rec: cfg.rec, h_libre: base.hl, modo_armadura: ov.filas ? 'filas' : 'uniforme', filas: ov.filas, num_varillas: n, db_long: db, db_est: ov.dbe || 0.95, n_ramas: nr, n_ramas_b: nrb, s_conf_max: ov.s || 0, vu_fuente: ov.vu ? 'manual' : 'capacidad', vu_actuante: ov.vu || 0, combos: base.combos });
   let res = null, pick = null;
   const lista = ov.filas ? [{ n: ov.filas.reduce((s, f) => s + (+f.n || 0), 0), db: Math.max(...ov.filas.map((f) => +f.db || 0)) }] : ov.n ? [{ n: ov.n, db: ov.db }] : OPC_COL.filter((o) => o.as >= 0.01 * Ag - 1e-6 && cabeCol(o.n, o.db, b, h, cfg.rec));
   for (const o of lista) { const r = calcularColumnaLocal(dat(o.n, o.db, ov.nr || 2, ov.nrb || 2)); if (!r.exito) continue; res = r; pick = o; if (r.cumple_flexocompresion) break; }
@@ -3658,7 +3661,7 @@ function disColumna(base, ov) {
   const exigeAsh = cfg.sistema === 'porticos';
   if (exigeAsh && !ov.nr && !res.estribos.cumple_ash) { nr = Math.min(6, res.estribos.ash[0].ramas_nec); nrb = Math.min(6, res.estribos.ash[1].ramas_nec); res = calcularColumnaLocal(dat(pick.n, pick.db, nr, nrb)); }
   const ok = res.cumple_flexocompresion && res.cumple_cuantia && res.estribos.cumple_corte && (!exigeAsh || res.estribos.cumple_ash);
-  return { ...base, b, h, n: pick.n, db: pick.db, filas: ov.filas, nr, nrb, dbe: ov.dbe || 0.95, vu: ov.vu || 0, res, ok, ov: !!(ov.b || ov.h || ov.n || ov.dbe || ov.vu || ov.nr || ov.filas) };
+  return { ...base, b, h, n: pick.n, db: pick.db, filas: ov.filas, nr, nrb, sm: ov.s || 0, dbe: ov.dbe || 0.95, vu: ov.vu || 0, res, ok, ov: !!(ov.s || ov.b || ov.h || ov.n || ov.dbe || ov.vu || ov.nr || ov.filas) };
 }
 function alturasPiso() {
   const H = {};
@@ -4870,7 +4873,7 @@ const CAMPOS_C = [
   ['Sección y materiales', [['col-b', 'b (cm)'], ['col-h', 'h (cm, resiste M3)'], ['col-hlibre', 'Altura libre hn (m)'], ['col-fc', "f'c (kg/cm²)"], ['col-fy', 'fy (kg/cm²)']]],
   ['Cargas de ETABS en el extremo (t, t·m; P compresión +)', [['etabs-cm-p', 'CM · P'], ['etabs-cm-m2', 'CM · M2'], ['etabs-cm-m3', 'CM · M3'], ['etabs-cv-p', 'CV · P'], ['etabs-cv-m2', 'CV · M2'], ['etabs-cv-m3', 'CV · M3'], ['etabs-sx-p', 'SX · P'], ['etabs-sx-m2', 'SX · M2'], ['etabs-sx-m3', 'SX · M3'], ['etabs-sy-p', 'SY · P'], ['etabs-sy-m2', 'SY · M2'], ['etabs-sy-m3', 'SY · M3']]],
   ['Acero longitudinal', [['col-modo-armadura', 'Modo', [['uniforme', 'Uniforme'], ['combinado', 'Esquinas + caras'], ['filas', 'Por filas (como en Excel)']]], ['col-nvar', 'N.º de barras'], ['col-diam-var', 'Diámetro', DIAM_C], ['col-diam-esq', 'Esquinas', DIAM_C], ['col-nb', 'Barras por cara b'], ['col-diam-b', 'Diámetro cara b', DIAM_C], ['col-nh', 'Barras por cara h'], ['col-diam-h', 'Diámetro cara h', DIAM_C], ...Array.from({ length: 8 }, (_, i) => [[`col-fy${i}`, `Fila ${i + 1} · y desde cara sup. (cm)`], [`col-fn${i}`, `Fila ${i + 1} · N° barras`], [`col-fd${i}`, `Fila ${i + 1} · diámetro`, DIAM_C]]).flat()]],
-  ['Estribos y cortante', [['col-diam-est', 'Estribo', DIAM_C.slice(0, 3)], ['col-nramas', 'Ramas ∥ h'], ['col-nramas-b', 'Ramas ∥ b'], ['col-vu-fuente', 'Vu de diseño', [['capacidad', 'Por capacidad 2·Mpr/hn'], ['manual', 'Manual']]], ['col-vu', 'Vu manual (t)']]],
+  ['Estribos y cortante', [['col-diam-est', 'Estribo', DIAM_C.slice(0, 3)], ['col-nramas', 'Ramas ∥ h'], ['col-nramas-b', 'Ramas ∥ b'], ['col-s-max', 'Separación máx. en zona confinada (cm, 0 = automática)'], ['col-vu-fuente', 'Vu de diseño', [['capacidad', 'Por capacidad 2·Mpr/hn'], ['manual', 'Manual']]], ['col-vu', 'Vu manual (t)']]],
 ];
 function valoresColumna(r, extremo) {
   const e = r.ends[extremo], c = S.cfg, f = (v) => String(+(+v).toFixed(4));
@@ -4879,7 +4882,7 @@ function valoresColumna(r, extremo) {
     'etabs-cm-p': f(e.CM.P), 'etabs-cm-m2': f(e.CM.M2), 'etabs-cm-m3': f(e.CM.M3), 'etabs-cv-p': f(e.CV.P), 'etabs-cv-m2': f(e.CV.M2), 'etabs-cv-m3': f(e.CV.M3),
     'etabs-sx-p': f(e.SX.P), 'etabs-sx-m2': f(e.SX.M2), 'etabs-sx-m3': f(e.SX.M3), 'etabs-sy-p': f(e.SY.P), 'etabs-sy-m2': f(e.SY.M2), 'etabs-sy-m3': f(e.SY.M3),
     'col-modo-armadura': 'uniforme', 'col-nvar': String(r.n || 8), 'col-diam-var': String(r.db || 1.59), 'col-diam-esq': '1.91', 'col-nb': '2', 'col-diam-b': '1.59', 'col-nh': '0', 'col-diam-h': '1.59', ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [[`col-fy${i}`, ''], [`col-fn${i}`, ''], [`col-fd${i}`, '1.59']]).flat()),
-    'col-diam-est': String(r.dbe || 0.95), 'col-nramas': String(r.nr || 2), 'col-nramas-b': String(r.nrb || 2), 'col-vu-fuente': r.vu ? 'manual' : 'capacidad', 'col-vu': String(+(r.vu || 0).toFixed(2)), _extremo: extremo };
+    'col-diam-est': String(r.dbe || 0.95), 'col-nramas': String(r.nr || 2), 'col-nramas-b': String(r.nrb || 2), 'col-s-max': String(r.sm || 0), 'col-vu-fuente': r.vu ? 'manual' : 'capacidad', 'col-vu': String(+(r.vu || 0).toFixed(2)), _extremo: extremo };
 }
 function extremoRige(r) { const c = r.res?.combos_e060; if (!c?.length) return 'Inf'; const m = c.reduce((a, b) => (b.ratio > a.ratio ? b : a)); return /^Sup/.test(m.nombre) ? 'Sup' : 'Inf'; }
 function leerFormC() { const o = {}; $$('#cForm [id]').forEach((el) => { if (el.matches('input,select')) o[el.id] = el.value; }); o._extremo = $('#cExt')?.value || 'Inf'; return o; }
@@ -5077,6 +5080,12 @@ function solucionesColumna(r) {
   if (/Cortante|Ash/.test(f)) {
     const res0 = (S.cd[r.key] && S.sel.columnas === r.key && typeof CPRO !== 'undefined' && CPRO.res) || base.res, ae = res0?.estribos?.ash; if (S.cfg.sistema === 'porticos' && ae && res0.estribos.cumple_ash === false) {
       const nb = Math.min(6, ae[0].ramas_nec), nh = Math.min(6, ae[1].ramas_nec);
+      const so0 = res0.estribos.so_cm || 10, aR = ae[0].ash_cm2 / ae[0].ramas, vistos = new Set();
+      for (const sc of [Math.floor(Math.min(ae[0].s_max_cm, ae[1].s_max_cm)), 8, 7, 6, 5]) {
+        if (!(sc >= 5 && sc < so0) || vistos.has(sc)) continue; vistos.add(sc);
+        const rb = Math.min(6, Math.max(2, Math.ceil(ae[0].req_por_cm * sc / aR - 1e-9))), rh = Math.min(6, Math.max(2, Math.ceil(ae[1].req_por_cm * sc / aR - 1e-9)));
+        prueba(`Separación ${sc} cm en la zona confinada${rb > 2 || rh > 2 ? ` con ${rb}×${rh} ramas` : ' (con las ramas actuales)'}`, `Estribos más juntos: con s = ${sc} cm el Ash requerido baja y se necesitan ${rb} ramas en b y ${rh} en h (E.060 21.6.4.4). Más estribos por columna, pero menos ramas interiores.`, { s: sc, nr: rb, nrb: rh, n: r.n, db: r.db });
+      }
       prueba(`Estribos con ${nb} ramas en b y ${nh} en h (lo que pide Ash)`, `La E.060 21.6.4.4 pide Ash = ${fx(ae[0].ash_req_adoptado)} cm² en b y ${fx(ae[1].ash_req_adoptado)} cm² en h con la separación actual: ${nb} y ${nh} ramas de Ø${(base.dbe || 0.95) >= 1.2 ? '1/2' : '3/8'}" lo cubren (ramas interiores con ganchos o estribos superpuestos).`, { nr: nb, nrb: nh, n: r.n, db: r.db });
     }
     prueba('Estribos de 3 ramas en cada dirección', 'Agrega una rama interior (gancho o estribo) en cada dirección.', { nr: 3, nrb: 3, n: r.n, db: r.db });
