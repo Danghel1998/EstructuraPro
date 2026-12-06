@@ -65,11 +65,11 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
 .msg{padding:10px 14px;border-radius:8px;margin:0 0 14px;background:color-mix(in srgb,var(--warn) 12%,transparent);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent)}.msg:empty{display:none}
 </style>
 <div id="menubar">
-  <div class="mn"><button>Archivo</button><div class="mnl"><label for="fxls">Cargar Excel de ETABS…</label><button data-act="demo">Modelo de ejemplo</button><hr><button data-act="memoria">Memoria de cálculo</button></div></div>
+  <div class="mn"><button>Archivo</button><div class="mnl"><label for="fxls">Cargar Excel de ETABS…</label><button data-act="demo">Modelo de ejemplo</button><hr><button data-act="aproy">Abrir proyecto…</button><button data-act="gproy">Guardar proyecto</button><hr><button data-act="ejes">Ejes de la cuadrícula…</button><hr><button data-act="memoria">Memoria de cálculo</button></div></div>
   <div class="mn"><button>ETABS</button><div class="mnl"><button data-act="live">Leer de ETABS en vivo</button><button data-act="par">Asignar casos de carga</button></div></div>
   <div class="mn"><button>AutoCAD</button><div class="mnl"><button data-act="cad1">Dibujar elemento actual</button><button data-act="cadall">Dibujar todos (vigas del piso / zapatas)</button><button data-act="cadnew">Dibujar en un dibujo nuevo</button><hr><button data-act="cadvivo">Activar o quitar dibujo en vivo</button></div></div>
   <div class="mn"><button>Ver</button><div class="mnl"><button data-act="m3d">Vista 3D al costado</button><button data-act="noche" id="bNoche">Modo noche</button></div></div>
-  <span class="sp"></span><span class="mtit">EstructuraPro · Diseño E.060 desde ETABS</span>
+  <span class="sp"></span><span class="mtit" id="guardEst" style="margin-right:12px"></span><span class="mtit">EstructuraPro · Diseño E.060 desde ETABS</span>
 </div>
 <aside id="izq"><div id="izqGrip" title="Arrastra para cambiar el ancho · doble clic para ocultar o mostrar"></div>
   <div class="nb" id="nbIzq"><button data-t="etabs" class="on">ETABS</button><button data-t="datos">Datos</button><button data-t="par">Parámetros</button></div>
@@ -77,7 +77,7 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
     <div class="est" id="est"><i></i><span>Sin datos</span></div>
     <div class="src" id="src">Diseño E.060 desde ETABS · sin datos cargados</div>
     <button class="btn wide" id="bLive">1. Leer de ETABS en vivo</button>
-    <label class="btn wide" for="fxls" tabindex="0">2. Cargar Excel de ETABS</label><input id="fxls" type="file" accept=".xlsx,.xls" hidden>
+    <label class="btn wide" for="fxls" tabindex="0">2. Cargar Excel de ETABS</label><input id="fxls" type="file" accept=".xlsx,.xls" hidden><input id="fepro" type="file" accept=".epro,.json" hidden>
     <button class="btn wide" id="bDemo">3. Modelo de ejemplo</button>
     <button class="btn wide" id="bModelo" title="Mostrar u ocultar la vista 3D">Vista 3D al costado</button>
     <div class="cadbox"><h3>AutoCAD</h3><div id="cadEst" class="mute">● Sin conectar</div>
@@ -3404,10 +3404,20 @@ const gv = (r, ...k) => { for (const x of k) if (r[x] !== undefined && r[x] !== 
 const pill = (ok, t) => `<span class="pill ${ok ? 'ok' : 'bad'}">${t || (ok ? 'Cumple' : 'Revisar')}</span>`;
 const toM = (v) => (v <= 0 ? 0 : v <= 30 ? v : v <= 3000 ? v / 100 : v / 1000); // longitudes (alturas de piso): m, cm o mm
 const toCm = (v) => Math.round((v <= 0 ? 0 : v <= 3 ? v * 100 : v <= 300 ? v : v / 10) * 10) / 10;
+// ejes de la cuadrícula: automáticos (de las columnas) o escritos a mano (edificios por bloques)
+const letraEje = (i) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)));
+function ejesVista(autoX, autoY) {
+  const m = S.ejes || { x: [], y: [] };
+  return {
+    x: m.x?.length ? m.x.map((a) => ({ v: +a.v, n: String(a.n) })) : autoX.map((v, i) => ({ v, n: String(i + 1) })),
+    y: m.y?.length ? m.y.map((a) => ({ v: +a.v, n: String(a.n) })) : autoY.map((v, i) => ({ v, n: letraEje(i) })),
+    manual: !!(m.x?.length || m.y?.length)
+  };
+}
 const m2s = (cm) => (cm / 100).toFixed(2);
 
 const CFG0 = { fc: 210, fy: 4200, sistema: 'muros', qadm: 1.5, fsis: 1.3, fz: 0.08, rec: 4, apoyo: 0.30, hViga: 0.50, hPiso: 3.0, R: 6, cruzados: true, dbZap: '5/8', hzMin: 0.50, colDef: '30x50', dbVC: '3/4', lind: '', Df: 1.50, torsion: 'compat' };
-const S = { T: {}, fuente: '', casos: [], mapa: {}, cfg: { ...CFG0 }, geo: { P: {}, V: {}, C: {} }, R: { zapatas: [], vcim: [], columnas: [], muros: [], vigas: [] }, ov: { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }, sel: {}, piso: {}, losa: null, esc: null };
+const S = { T: {}, fuente: '', casos: [], mapa: {}, cfg: { ...CFG0 }, geo: { P: {}, V: {}, C: {} }, R: { zapatas: [], vcim: [], columnas: [], muros: [], vigas: [] }, ov: { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }, sel: {}, piso: {}, losa: null, esc: null, ejes: { x: [], y: [] } };
 try { const s = JSON.parse(localStorage.getItem('epro') || '{}'); Object.assign(S.cfg, s.cfg || {}); if (!s.cfg || !('lind' in s.cfg)) S.cfg.lind = 'x0'; S.mapaGuardado = s.mapa || {}; S.losa = s.losa || null; S.esc = s.esc || null; } catch (e) { S.mapaGuardado = {}; }
 const guardar = () => { try { localStorage.setItem('epro', JSON.stringify({ cfg: S.cfg, mapa: S.mapa, losa: S.losa, esc: S.esc })); } catch (e) {} };
 function logLinea(t, cls = '') {
@@ -3968,8 +3978,9 @@ function recalcular() {
   S.ms = performance.now() - t0;
 }
 function recalcCim() { try { const c = procCimentacion(); S.R.zapatas = c.zap; S.vcBase = c.vc; S.R.vcim = c.vc.map(vcEfectiva); for (const z of S.R.zapatas) { const zd = S.zd?.[z.key]; if (zd) z.okZP = zd.res.ok; } for (const zd of Object.values(S.zd || {})) if (zd.tipo !== 'aislada') { const z = S.R.zapatas.find((x) => x.key === zd.c2); if (z) z.okZP = zd.res.ok; } } catch (err) { console.error(err); S.R.zapatas = []; S.R.vcim = []; aviso('Error al procesar la cimentación: ' + err.message); } }
-function cargar(T, fuente) {
-  S.T = T; S.fuente = fuente; S.zd = {}; ZP.cur = null; S.vd = {}; S.cd = {}; S.ov = { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }; S.sel = {}; S.piso = {};
+function cargar(T, fuente, P) {
+  S.T = T; S.fuente = fuente; S.zd = {}; ZP.cur = null; S.vd = {}; S.cd = {}; S.ov = { zapatas: {}, vcim: {}, columnas: {}, muros: {}, vigas: {} }; S.sel = {}; S.piso = {}; if (!P) S.ejes = { x: [], y: [] };
+  if (P) { S.mapaGuardado = P.mapa || S.mapaGuardado; Object.assign(S.cfg, P.cfg || {}); S.zd = P.zd || {}; S.vd = P.vd || {}; S.cd = P.cd || {}; Object.assign(S.ov, P.ov || {}); S.sel = P.sel || {}; S.piso = P.piso || {}; S.losa = P.losa || S.losa; S.esc = P.esc || S.esc; S.ejes = P.ejes || { x: [], y: [] }; }
   detectarCasos(); recalcular();
   const nt = Object.keys(TNOM).filter((id) => tabla(id)).length;
   $('#src').textContent = `${fuente} · ${nt} tablas reconocidas · ${S.casos.length} casos`;
@@ -4061,8 +4072,9 @@ function dibujarPlanta(id, L, box = $('#planFig')) {
     // ejes
     const ejes = zaps.length ? zaps.map((z) => pt(z.key)) : null;
     const ux = [...new Set((ejes ? ejes.map((p) => p.x) : xs).map((v) => +v.toFixed(2)))].sort((a, b) => a - b), uy = [...new Set((ejes ? ejes.map((p) => p.y) : ys).map((v) => +v.toFixed(2)))].sort((a, b) => a - b);
-    if (ux.length < 14) ux.forEach((v, i) => { s += `<line x1="${X(v)}" y1="${Y(y1) - 26}" x2="${X(v)}" y2="${Y(y0) + 26}" stroke="var(--line)" stroke-dasharray="6 4"/><circle cx="${X(v)}" cy="${Y(y1) - 34}" r="10" fill="none" stroke="var(--mute)"/><text x="${X(v)}" y="${Y(y1) - 30}" text-anchor="middle">${i + 1}</text>`; });
-    if (uy.length < 14) uy.forEach((v, i) => { s += `<line x1="${X(x0) - 26}" y1="${Y(v)}" x2="${X(x1) + 26}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="6 4"/><circle cx="${X(x0) - 34}" cy="${Y(v)}" r="10" fill="none" stroke="var(--mute)"/><text x="${X(x0) - 34}" y="${Y(v) + 4}" text-anchor="middle">${String.fromCharCode(65 + i)}</text>`; });
+    const EV = ejesVista(ux, uy); ux.length = 0; uy.length = 0; EV.x.forEach((q) => ux.push(q.v)); EV.y.forEach((q) => uy.push(q.v));
+    if (ux.length < 40) ux.forEach((v, i) => { s += `<line x1="${X(v)}" y1="${Y(y1) - 26}" x2="${X(v)}" y2="${Y(y0) + 26}" stroke="var(--line)" stroke-dasharray="6 4"/><circle cx="${X(v)}" cy="${Y(y1) - 34}" r="10" fill="none" stroke="var(--mute)"/><text x="${X(v)}" y="${Y(y1) - 30}" text-anchor="middle">${esc(EV.x[i].n)}</text>`; });
+    if (uy.length < 40) uy.forEach((v, i) => { s += `<line x1="${X(x0) - 26}" y1="${Y(v)}" x2="${X(x1) + 26}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="6 4"/><circle cx="${X(x0) - 34}" cy="${Y(v)}" r="10" fill="none" stroke="var(--mute)"/><text x="${X(x0) - 34}" y="${Y(v) + 4}" text-anchor="middle">${esc(EV.y[i].n)}</text>`; });
     fondo.forEach((v) => { s += `<line x1="${X(pt(v.i).x)}" y1="${Y(pt(v.i).y)}" x2="${X(pt(v.j).x)}" y2="${Y(pt(v.j).y)}" stroke="var(--conc)" stroke-width="${id === 'vigas' ? 2 : 6}"/>`; });
     if (id === 'vigas') items.forEach(({ r, a, b }) => { const sel = r.key === S.sel[id]; s += `<g data-k="${esc(r.key)}" style="cursor:pointer"><line x1="${X(a.x)}" y1="${Y(a.y)}" x2="${X(b.x)}" y2="${Y(b.y)}" stroke="transparent" stroke-width="18"/><line x1="${X(a.x)}" y1="${Y(a.y)}" x2="${X(b.x)}" y2="${Y(b.y)}" stroke="${col(r)}" stroke-width="${sel ? 7 : 5}" stroke-linecap="round"/>${W > 520 ? `<text x="${(X(a.x) + X(b.x)) / 2 + (a.x === b.x ? 8 : 0)}" y="${(Y(a.y) + Y(b.y)) / 2 - (a.x === b.x ? 0 : 7)}" text-anchor="${a.x === b.x ? 'start' : 'middle'}">${esc(r.lab)}</text>` : ''}</g>`; });
     if (id === 'columnas') items.forEach(({ r, p }) => { const w = Math.max(10, r.b / 100 * sc), h = Math.max(10, r.h / 100 * sc); s += `<g data-k="${esc(r.key)}" style="cursor:pointer"><rect x="${X(p.x) - w / 2}" y="${Y(p.y) - h / 2}" width="${w}" height="${h}" fill="${col(r)}" rx="2"/>${W > 520 ? `<text x="${X(p.x) + w / 2 + 4}" y="${Y(p.y) - h / 2 - 3}">${esc(r.lab)}</text>` : ''}</g>`; });
@@ -4347,6 +4359,7 @@ document.addEventListener('click', (e) => {
   $$('.mn').forEach((m) => m.classList.remove('on'));
   const a = it.dataset.act;
   if (a === 'demo') $('#bDemo').click(); else if (a === 'live') $('#bLive').click(); else if (a === 'm3d') $('#bModelo').click(); else if (a === 'noche') modoNoche(!document.body.classList.contains('noche'));
+  else if (a === 'gproy') guardarProyecto(); else if (a === 'aproy') $('#fepro').click(); else if (a === 'ejes') abrirEjes();
   else if (a === 'memoria') location.hash = 'memoria'; else if (a === 'par') izqTab('par');
   else if (a === 'cad1') $('#cadUno').click(); else if (a === 'cadall') $('#cadTodos').click(); else if (a === 'cadnew') $('#cadNuevo').click(); else if (a === 'cadvivo') { const c = $('#cadVivo'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
 });
@@ -5150,13 +5163,13 @@ function construirEjes(L, zSt) {
   const base = S.R.zapatas.length ? S.R.zapatas.map((z) => z.p).filter(Boolean) : L.filter((e) => e.t === 'col').map((e) => (e.a.z < e.b.z ? e.a : e.b));
   if (!base.length) return;
   const uniq = (v) => { const o = []; for (const x of v.sort((a, b) => a - b)) if (!o.length || x - o.at(-1) > 0.1) o.push(x); return o; };
-  const ux = uniq(base.map((p) => p.x)), uy = uniq(base.map((p) => p.y)), z0 = Math.min(...base.map((p) => p.z));
-  const x0 = ux[0], x1 = ux.at(-1), y0 = uy[0], y1 = uy.at(-1), ext = Math.max(x1 - x0, y1 - y0, 3), m = ext * 0.1, sz = ext * 0.065;
+  const EV = ejesVista(uniq(base.map((p) => p.x)), uniq(base.map((p) => p.y))), ux = EV.x.map((q) => q.v), uy = EV.y.map((q) => q.v), z0 = Math.min(...base.map((p) => p.z));
+  const x0 = Math.min(...ux), x1 = Math.max(...ux), y0 = Math.min(...uy), y1 = Math.max(...uy), ext = Math.max(x1 - x0, y1 - y0, 3), m = ext * 0.1, sz = ext * 0.065;
   const ink = '#' + colorCSS('--mute').getHexString(), lm = new THREE.LineDashedMaterial({ color: colorCSS('--mute'), dashSize: ext * 0.02, gapSize: ext * 0.012, transparent: true, opacity: 0.8 });
   const linea = (a, b) => { const ge = new THREE.BufferGeometry().setFromPoints([V3(a), V3(b)]), l = new THREE.Line(ge, lm); l.computeLineDistances(); g.add(l); };
   const burb = (p, t) => { const sp = etiqueta(t, ink, true, sz); sp.position.copy(V3(p)); g.add(sp); };
-  if (ux.length < 30) ux.forEach((x, i) => { linea({ x, y: y0 - m, z: z0 }, { x, y: y1 + m, z: z0 }); burb({ x, y: y0 - m - sz * 0.7, z: z0 }, String(i + 1)); burb({ x, y: y1 + m + sz * 0.7, z: z0 }, String(i + 1)); });
-  if (uy.length < 27) uy.forEach((y, i) => { const t = String.fromCharCode(65 + i); linea({ x: x0 - m, y, z: z0 }, { x: x1 + m, y, z: z0 }); burb({ x: x0 - m - sz * 0.7, y, z: z0 }, t); burb({ x: x1 + m + sz * 0.7, y, z: z0 }, t); });
+  if (ux.length < 30) ux.forEach((x, i) => { linea({ x, y: y0 - m, z: z0 }, { x, y: y1 + m, z: z0 }); burb({ x, y: y0 - m - sz * 0.7, z: z0 }, EV.x[i].n); burb({ x, y: y1 + m + sz * 0.7, z: z0 }, EV.x[i].n); });
+  if (uy.length < 27) uy.forEach((y, i) => { const t = EV.y[i].n; linea({ x: x0 - m, y, z: z0 }, { x: x1 + m, y, z: z0 }); burb({ x: x0 - m - sz * 0.7, y, z: z0 }, t); burb({ x: x1 + m + sz * 0.7, y, z: z0 }, t); });
   // niveles de piso
   const gN = new THREE.Group(); MD.niv = gN; g.add(gN); gN.visible = MD.vista !== 'top';
   const ns = Object.entries(zSt).filter(([n]) => n !== 'Base').sort((a, b) => a[1] - b[1]);
@@ -5447,10 +5460,11 @@ function marco(E, x0, y0, x1, y1, titulo, escala) { // marco y cajetín al pie a
 function grilla() {
   const pts = Object.values(S.geo.C || {}).map((c) => S.geo.P[c.i]).filter(Boolean);
   const u = (v) => { const o = []; for (const x of v.sort((a, b) => a - b)) if (!o.length || x - o.at(-1) > 0.1) o.push(x); return o; };
-  const ux = u(pts.map((p) => p.x)), uy = u(pts.map((p) => p.y));
-  const nx = (x) => { const i = ux.findIndex((v) => Math.abs(v - x) < 0.1); return i < 0 ? '' : String(i + 1); };
-  const ny = (y) => { const i = uy.findIndex((v) => Math.abs(v - y) < 0.1); return i < 0 ? '' : String.fromCharCode(65 + i); };
-  return { ux, uy, nx, ny };
+  const E = ejesVista(u(pts.map((p) => p.x)), u(pts.map((p) => p.y)));
+  const ux = E.x.map((a) => a.v), uy = E.y.map((a) => a.v), nombX = E.x.map((a) => a.n), nombY = E.y.map((a) => a.n);
+  const cerca = (arr, nom, v) => { let k = -1, d = 0.3; arr.forEach((q, i) => { if (Math.abs(q - v) < d) { d = Math.abs(q - v); k = i; } }); return k < 0 ? '' : nom[k]; };
+  const nx = (x) => cerca(ux, nombX, x), ny = (y) => cerca(uy, nombY, y);
+  return { ux, uy, nx, ny, nombX, nombY };
 }
 
 // ---------- DETALLE DE VIGAS: un eje completo (todos sus tramos) ----------
@@ -5623,8 +5637,8 @@ function planoCimentacion() {
   tipos.sort((p, q) => q.z.L * q.z.B - p.z.L * p.z.B).forEach((t, i) => { t.nom = `Z-${i + 1}`; });
   const xsP = Z.map((z) => z.p.x).concat(g.ux), ysP = Z.map((z) => z.p.y).concat(g.uy);
   const x0 = Math.min(...xsP) - 2.5, y0 = Math.min(...ysP) - 2.5, X = (x) => x - x0, Y = (y) => y - y0, xw = Math.max(...xsP) - x0 + 2.5, yh = Math.max(...ysP) - y0 + 2.5;
-  g.ux.forEach((x, i) => E.push(cL([X(x), 0.8], [X(x), yh - 0.8], 'EST-EJES'), cC([X(x), yh - 0.5], 0.3), cT([X(x), yh - 0.5], String(i + 1), 0.25, 'm', 'EST-TITULOS')));
-  g.uy.forEach((y, j) => E.push(cL([0.8, Y(y)], [xw - 0.8, Y(y)], 'EST-EJES'), cC([0.5, Y(y)], 0.3), cT([0.5, Y(y)], String.fromCharCode(65 + j), 0.25, 'm', 'EST-TITULOS')));
+  g.ux.forEach((x, i) => E.push(cL([X(x), 0.8], [X(x), yh - 0.8], 'EST-EJES'), cC([X(x), yh - 0.5], 0.3), cT([X(x), yh - 0.5], g.nombX[i], 0.25, 'm', 'EST-TITULOS')));
+  g.uy.forEach((y, j) => E.push(cL([0.8, Y(y)], [xw - 0.8, Y(y)], 'EST-EJES'), cC([0.5, Y(y)], 0.3), cT([0.5, Y(y)], g.nombY[j], 0.25, 'm', 'EST-TITULOS')));
   for (let i = 0; i < g.ux.length - 1; i++) E.push(cD([X(g.ux[i]), 1.2], [X(g.ux[i + 1]), 1.2], [(X(g.ux[i]) + X(g.ux[i + 1])) / 2, 1.05], TX * 1.2));
   for (let j = 0; j < g.uy.length - 1; j++) E.push(cD([1.2, Y(g.uy[j])], [1.2, Y(g.uy[j + 1])], [1.05, (Y(g.uy[j]) + Y(g.uy[j + 1])) / 2], TX * 1.2));
   // vigas de cimentación (ocultas, bajo el terreno)
@@ -5893,6 +5907,104 @@ $('#rvtCol').addEventListener('click', () => enviarRevitUno('columnas'));
 $('#rvtVig').addEventListener('click', () => enviarRevitUno('vigas'));
 $('#rvtVC').addEventListener('click', () => enviarRevitUno('vc'));
 $('#rvtLos').addEventListener('click', () => enviarRevitUno('losas'));
+
+// ===================== Ejes manuales y proyecto guardado =====================
+// ---- ejes escritos a mano ----
+// "1=0, 2=4.95, 3=9.85"  ·  "0, 4.95, 9.85" (se numera solo)  ·  "@0: 4.95 4.9 4.8" (distancias entre ejes desde 0)
+function parsearEjes(txt, esY) {
+  const t = String(txt || '').trim(); if (!t) return [];
+  const nom = (i) => (esY ? letraEje(i) : String(i + 1)), num2 = (q) => { const v = parseFloat(String(q).replace(',', '.')); return Number.isFinite(v) ? v : NaN; };
+  let out = [];
+  if (t[0] === '@') {
+    const m = /^@\s*(-?[\d.,]+)?\s*[:;]?\s*(.*)$/.exec(t), v0 = m[1] ? num2(m[1]) : 0, ds = m[2].split(/[\s;]+/).filter(Boolean).map(num2);
+    if (ds.some((d) => !(d > 0)) || !Number.isFinite(v0)) return null;
+    let v = v0; out.push({ v, n: nom(0) }); ds.forEach((d, i) => { v += d; out.push({ v: +v.toFixed(3), n: nom(i + 1) }); });
+  } else {
+    const it = t.split(/[,;\n]+/).map((q) => q.trim()).filter(Boolean);
+    for (let i = 0; i < it.length; i++) { const m = /^(?:(.+?)\s*=\s*)?(-?[\d.,]+)$/.exec(it[i]); if (!m) return null; const v = num2(m[2]); if (!Number.isFinite(v)) return null; out.push({ v, n: m[1] ? m[1].trim() : nom(i) }); }
+  }
+  return out;
+}
+const ejesTxt = (a, esY) => (a || []).map((q) => `${q.n}=${+(+q.v).toFixed(3)}`).join(', ');
+function abrirEjes() {
+  const pts = Object.values(S.geo.C || {}).map((c) => S.geo.P[c.i]).filter(Boolean);
+  const u = (v) => { const o = []; for (const x of v.sort((a, b) => a - b)) if (!o.length || x - o.at(-1) > 0.1) o.push(+x.toFixed(3)); return o; };
+  const auto = ejesVista(u(pts.map((p) => p.x)), u(pts.map((p) => p.y))), actual = S.ejes?.x?.length || S.ejes?.y?.length;
+  const base = actual ? { x: S.ejes.x?.length ? S.ejes.x : auto.x, y: S.ejes.y?.length ? S.ejes.y : auto.y } : auto;
+  const m = document.createElement('div'); m.className = 'solm';
+  m.innerHTML = `<div class="solc" role="dialog" aria-label="Ejes de la cuadrícula"><div class="solh"><div><h3>Ejes de la cuadrícula</h3><div class="mute" style="font-size:13px">${actual ? 'Ejes escritos a mano (se usan en la planta, el 3D y los planos de AutoCAD).' : 'Ahora salen de las columnas. Escríbelos a mano si el edificio tiene bloques o juntas.'}</div></div><button class="btn" data-x>Cerrar</button></div>
+  <label class="mute" style="display:block;margin:10px 0 2px;font-size:13px">Ejes verticales (posición X, en m)</label>
+  <textarea id="ejX" rows="3" style="width:100%;font:13px Consolas,monospace">${esc(ejesTxt(base.x))}</textarea>
+  <label class="mute" style="display:block;margin:10px 0 2px;font-size:13px">Ejes horizontales (posición Y, en m)</label>
+  <textarea id="ejY" rows="3" style="width:100%;font:13px Consolas,monospace">${esc(ejesTxt(base.y, true))}</textarea>
+  <p class="mute" style="font-size:12.5px;margin:10px 0">Formatos: <b>1=0, 2=4.95, 3=9.85</b> (nombre=posición) · <b>0, 4.95, 9.85</b> (se nombran solos) · <b>@0: 4.95 4.9 4.8</b> (distancias entre ejes desde el primero). Puedes repetir nombres en otro bloque, por ejemplo <b>1=0, 2=4.9, 1'=12, 2'=16.9</b>.</p>
+  <div id="ejErr" class="bad" style="font-size:13px"></div>
+  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn" data-auto>Volver a automáticos</button><button class="btn pri" data-ok>Aplicar ejes</button></div></div>`;
+  document.body.appendChild(m);
+  const cerrar = () => { m.remove(); document.removeEventListener('keydown', ek); }, ek = (e) => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', ek);
+  const refrescar = () => { try { mostrar(); } catch (e) {} try { if (MD.listo) construirModelo(); } catch (e) {} };
+  m.addEventListener('click', (e) => { if (e.target === m || e.target.dataset.x !== undefined) cerrar(); });
+  m.querySelector('[data-auto]').onclick = () => { S.ejes = { x: [], y: [] }; cerrar(); refrescar(); aviso('Ejes automáticos (según las columnas).'); autoGuardar(true); };
+  m.querySelector('[data-ok]').onclick = () => {
+    const x = parsearEjes($('#ejX', m).value, false), y = parsearEjes($('#ejY', m).value, true);
+    if (x === null || y === null) { $('#ejErr', m).textContent = 'No entiendo algún valor: usa nombre=posición separados por comas, o @0: distancias.'; return; }
+    S.ejes = { x, y }; cerrar(); refrescar(); aviso(`Ejes aplicados: ${x.length} verticales y ${y.length} horizontales.`); autoGuardar(true);
+  };
+}
+
+// ---- proyecto: guardar / abrir / autoguardado ----
+const urlProy = () => urlCAD().replace('/api/cad', '/api/proyecto');
+function paqueteProyecto() {
+  return { app: 'EstructuraPro', v: 1, fecha: new Date().toISOString(), fuente: S.fuente, T: S.T, mapa: S.mapa, cfg: S.cfg, ov: S.ov, vd: S.vd, cd: S.cd, zd: S.zd, losa: S.losa, esc: S.esc, ejes: S.ejes, piso: S.piso, sel: S.sel, vac: ($('#rvtVac') || {}).value || '' };
+}
+function nombreProy() { return (S.fuente || 'proyecto').replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 60) || 'proyecto'; }
+async function guardarProyecto() {
+  if (!Object.keys(S.T || {}).length) { aviso('Primero carga un modelo.'); return; }
+  const P = paqueteProyecto(), txt = JSON.stringify(P), nombre = nombreProy();
+  let donde = '';
+  try { const r = await (await fetch(urlProy(), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ nombre, datos: P }) })).json(); if (r.ruta) donde = r.ruta; } catch (e) {}
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = nombre + '.epro'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  aviso(`Proyecto guardado: ${nombre}.epro${donde ? ' · copia en ' + donde : ''}`); estGuardado('Guardado ' + new Date().toTimeString().slice(0, 5));
+}
+function restaurarProyecto(P) {
+  if (!P || P.app !== 'EstructuraPro' || !P.T) { aviso('Ese archivo no es un proyecto de EstructuraPro.'); return; }
+  cargar(P.T, P.fuente || 'Proyecto', P);
+  if ($('#rvtVac')) $('#rvtVac').value = P.vac || '';
+  aviso(`Proyecto abierto${P.fecha ? ' (guardado ' + new Date(P.fecha).toLocaleString() + ')' : ''}.`);
+}
+function abrirProyectoArchivo(f) { const rd = new FileReader(); rd.onload = () => { try { restaurarProyecto(JSON.parse(rd.result)); } catch (e) { aviso('No se pudo abrir el proyecto: ' + e.message); } }; rd.readAsText(f); }
+function estGuardado(t) { const e = $('#guardEst'); if (e) e.textContent = t; }
+let _ultimoAG = '';
+async function autoGuardar(forzar) {
+  if (!Object.keys(S.T || {}).length) return;
+  const P = paqueteProyecto(); P.fecha = P.fecha; const txt = JSON.stringify({ ...P, fecha: '' });
+  if (!forzar && txt === _ultimoAG) return; _ultimoAG = txt;
+  let ok = false;
+  try { const r = await (await fetch(urlProy(), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ nombre: 'autoguardado', datos: P }) })).json(); ok = !!r.ruta; } catch (e) {}
+  if (!ok) try { localStorage.setItem('epro_auto', JSON.stringify(P)); ok = true; } catch (e) {}
+  if (ok) estGuardado('Autoguardado ' + new Date().toTimeString().slice(0, 5));
+}
+async function recuperarAuto() {
+  let P = null;
+  try { const r = await (await fetch(urlProy() + '?nombre=autoguardado')).json(); if (r && r.datos) P = r.datos; } catch (e) {}
+  if (!P) try { const q = localStorage.getItem('epro_auto'); if (q) P = JSON.parse(q); } catch (e) {}
+  return P;
+}
+setInterval(() => { try { autoGuardar(false); } catch (e) {} }, 20000);
+window.addEventListener('beforeunload', () => { try { autoGuardar(false); } catch (e) {} });
+// al abrir: si hay un autoguardado y todavía no se cargó nada, ofrecer recuperarlo
+setTimeout(async () => {
+  if (Object.keys(S.T || {}).length) return;
+  const P = await recuperarAuto(); if (!P || !P.T) return;
+  const f = P.fecha ? new Date(P.fecha).toLocaleString() : '';
+  const b = document.createElement('div'); b.className = 'solm';
+  b.innerHTML = `<div class="solc" role="dialog"><div class="solh"><div><h3>Recuperar el trabajo anterior</h3><div class="mute" style="font-size:13px">${esc(P.fuente || 'Proyecto')}${f ? ' · ' + esc(f) : ''}</div></div></div><p style="margin:10px 0">Se encontró un autoguardado. Incluye tus ediciones de vigas, columnas, zapatas, losa y ejes.</p><div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn" data-n>Empezar de cero</button><button class="btn pri" data-s>Recuperar</button></div></div>`;
+  document.body.appendChild(b);
+  b.querySelector('[data-n]').onclick = () => b.remove();
+  b.querySelector('[data-s]').onclick = () => { b.remove(); restaurarProyecto(P); };
+}, 1200);
+$('#fepro').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) abrirProyectoArchivo(f); e.target.value = ''; });
 
 // ---------- Modelo de ejemplo (datos ficticios con el formato de las tablas de ETABS) ----------
 function modeloEjemplo() {
