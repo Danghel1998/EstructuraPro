@@ -5179,212 +5179,346 @@ function sincronizarVista() {
   abrirModelo(true);
 })();
 
-// ===================== Dibujo en AutoCAD en tiempo real =====================
-// Arma la geometría de cada elemento en metros (escala 1:1) y la manda al puente de Python, que la
-// dibuja en el AutoCAD abierto. Cada elemento ocupa su lugar: al redibujarlo se reemplaza.
-const CAD = { vivo: false, ultimo: '', t: null, nuevo: false };
-const CAPAS = { 'EP-CONCRETO': 7, 'EP-ACERO': 1, 'EP-ESTRIBOS': 3, 'EP-COTAS': 4, 'EP-TEXTO': 2, 'EP-APOYOS': 8, 'EP-EJES': 5 };
-const cL = (a, b, L = 'EP-CONCRETO') => ({ t: 'l', a, b, L });
-const cP = (pts, cerrado, L = 'EP-CONCRETO', w = 0) => ({ t: 'p', pts, cerrado, L, w });
-const cRect = (x, y, w, h, L = 'EP-CONCRETO') => cP([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true, L);
-const cB = (c, r) => ({ t: 'b', c, r, L: 'EP-ACERO' });
-const cT = (p, s, h = 0.06, al = 'l', L = 'EP-TEXTO') => ({ t: 't', p, s: String(s).replace(/ϕ/g, 'Ø'), h, al, L });
-const cD = (a, b, p, h = 0.05, txt = '') => ({ t: 'd', a, b, p, h, txt, L: 'EP-COTAS' });
-const etq = (grupos) => grupos.filter((g) => g && g.n > 0).map((g) => `${g.n}Ø${BARS[g.id].t}`).join('+') || '—';
-const m2 = (v) => (+v).toFixed(2);
-
-// ---------- VIGA: elevación con acero corrido, bastones y estribos + cortes ----------
-function cadViga(r) {
-  const D = r.D, R = r.R; if (!D || !R) return null;
-  const b = D.b / 100, h = D.h / 100, rec = D.rec / 100, ai = D.apIzq, ad = D.apDer, ln = D.ln, tot = ai + ln + ad, xa = ai, xb = ai + ln;
-  const E = [], gan = Math.max(0.15, 12 * BARS[D.barras[3][0].id || '5/8'].d / 100), th = Math.max(0.05, Math.min(0.09, h / 7));
-  // apoyos (columnas) y viga
-  E.push(cRect(0, -0.45, ai, h + 0.9, 'EP-APOYOS'), cRect(xb, -0.45, ad, h + 0.9, 'EP-APOYOS'));
-  E.push(cL([xa, 0], [xb, 0]), cL([xa, h], [xb, h]));
-  // acero corrido superior e inferior con ganchos
-  const yS = h - rec, yI = rec;
-  E.push(cP([[0.05, yS - gan], [0.05, yS], [tot - 0.05, yS], [tot - 0.05, yS - gan]], false, 'EP-ACERO'));
-  E.push(cP([[0.05, yI + gan], [0.05, yI], [tot - 0.05, yI], [tot - 0.05, yI + gan]], false, 'EP-ACERO'));
-  E.push(cT([(xa + xb) / 2, h + 0.06], etq([D.barras[3][0]]), th, 'c'), cT([(xa + xb) / 2, -0.06 - th], etq([D.barras[2][0]]), th, 'c'));
-  // bastones
-  const Li = Math.min(R.Lb1, ln), Ld = Math.min(R.Lb2, ln);
-  [0, 1].forEach((f) => {
-    const y = f ? yS - 0.05 : yI + 0.05, g = f ? -gan : gan, ex = (i) => D.barras[i + f].slice(1), hay = (i) => ex(i).some((v) => v.n > 0);
-    const yc = f ? h + 0.3 : -0.3, yt = f ? y - th * 1.4 : y + th * 0.5;
-    if (hay(0)) { E.push(cP([[0.07, y + g], [0.07, y], [xa + Li, y]], false, 'EP-ACERO'), cT([xa + 0.05, yt], etq(ex(0)), th * 0.85), cD([xa, yc], [xa + Li, yc], [xa + Li / 2, yc + (f ? 0.12 : -0.12)], th * 0.8)); }
-    if (hay(4)) { E.push(cP([[xb - Ld, y], [tot - 0.07, y], [tot - 0.07, y + g]], false, 'EP-ACERO'), cT([xb - 0.05, yt], etq(ex(4)), th * 0.85, 'r'), cD([xb - Ld, yc], [xb, yc], [xb - Ld / 2, yc + (f ? 0.12 : -0.12)], th * 0.8)); }
-    if (hay(2)) { E.push(cL([xa + ln / 4, y], [xb - ln / 4, y], 'EP-ACERO'), cT([(xa + xb) / 2, yt], etq(ex(2)), th * 0.85, 'c')); }
-  });
-  if (D.lat && D.lat.n > 0) E.push(cL([0.08, h / 2], [tot - 0.08, h / 2], 'EP-ACERO'), cT([(xa + xb) / 2, h / 2 + 0.02], `${D.lat.n}Ø${BARS[D.lat.id].t} lateral`, th * 0.8, 'c'));
-  // estribos
-  for (const x of posicionesEstribos(D, R)) E.push(cL([xa + x, rec * 0.6], [xa + x, h - rec * 0.6], 'EP-ESTRIBOS'));
-  // cotas, títulos y marcas de corte
-  E.push(cD([xa, -0.65], [xb, -0.65], [(xa + xb) / 2, -0.8], th, `Ln = ${m2(ln)}`), cD([0, -0.65], [xa, -0.65], [xa / 2, -0.8], th * 0.8), cD([xb, -0.65], [tot, -0.65], [(xb + tot) / 2, -0.8], th * 0.8));
-  E.push(cD([tot + 0.15, 0], [tot + 0.15, h], [tot + 0.35, h / 2], th * 0.8));
-  E.push(cT([0, h + 0.95], `VIGA ${r.lab} (${D.b}x${D.h}) · ${r.story}`, th * 1.8), cT([0, h + 0.7], `Estribos Ø${BARS[D.estribo].t}: ${R.distribucion}`, th));
-  const igual = JSON.stringify([D.barras[0], D.barras[1]]) === JSON.stringify([D.barras[4], D.barras[5]]);
-  const cortes = igual ? [[0, 'A', xa + Math.min(0.4, ln / 6)], [2, 'B', (xa + xb) / 2]] : [[0, 'A', xa + Math.min(0.4, ln / 6)], [2, 'B', (xa + xb) / 2], [4, 'C', xb - Math.min(0.4, ln / 6)]];
-  let x0 = tot + 1.2;
-  for (const [i, n, xm] of cortes) {
-    E.push(cL([xm, -0.25], [xm, h + 0.25], 'EP-EJES'), cT([xm + 0.03, h + 0.27], n, th, 'l'), cT([xm + 0.03, -0.25 - th], n, th, 'l'));
-    E.push(...cadCorteViga(D, i, x0, `CORTE ${n}-${n}`, th));
-    x0 += Math.max(b, 0.3) + 1.1;
-  }
-  return { clave: 'V|' + r.key, titulo: `Viga ${r.lab}`, ancho: x0, alto: h + 1.2, ents: E };
+// ===================== Planos estructurales en AutoCAD =====================
+// Dibuja con las convenciones de los planos de estructuras (E.060, práctica peruana), en metros:
+//  · Detalle de vigas por eje y por piso (esc. 1/50): columnas achuradas, ejes con círculo, acero corrido con
+//    ganchos, bastones con su longitud desde la cara, rótulo de estribos por tramo, cortes 1-1, 2-2… (esc. 1/25).
+//  · Cuadro de columnas (tipo, sección a 1/25, acero, estribos, niveles, ubicación).
+//  · Planta de cimentación (esc. 1/50) + cuadro de zapatas + detalle típico + especificaciones técnicas.
+//  · Losa aligerada (vigueta típica) y escalera.
+// Cada plano lleva marco y cajetín. Al redibujar un plano se reemplaza el anterior.
+const CAD = { vivo: false, t: null, nuevo: false };
+const CAPAS = { 'EST-CONCRETO': [7, 'Continuous', 35], 'EST-ACERO': [1, 'Continuous', 50], 'EST-ESTRIBOS': [3, 'Continuous', 25], 'EST-COTAS': [4, 'Continuous', 13], 'EST-TEXTO': [2, 'Continuous', 18], 'EST-ACHURADO': [8, 'Continuous', 9], 'EST-EJES': [5, 'CENTER', 13], 'EST-OCULTO': [6, 'HIDDEN', 18], 'EST-MARCO': [7, 'Continuous', 70], 'EST-TITULOS': [2, 'Continuous', 35] };
+const TX = 0.125, TS = 0.10, TT = 0.25;              // texto 2.5 mm a 1/50, subtítulos y títulos
+const cL = (a, b, L = 'EST-CONCRETO') => ({ t: 'l', a, b, L });
+const cP = (pts, cerrado, L = 'EST-CONCRETO', w = 0) => ({ t: 'p', pts, cerrado, L, w });
+const cRect = (x, y, w, h, L = 'EST-CONCRETO') => cP([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true, L);
+const cB = (c, r) => ({ t: 'b', c, r, L: 'EST-ACERO' });
+const cC = (c, r, L = 'EST-EJES') => ({ t: 'c', c, r, L });
+const cT = (p, s, h = TX, al = 'l', L = 'EST-TEXTO') => ({ t: 't', p, s: String(s).replace(/ϕ/g, 'Ø'), h, al, L });
+const cD = (a, b, p, h = TX, txt = '') => ({ t: 'd', a, b, p, h, txt, L: 'EST-COTAS' });
+const etq = (grupos) => grupos.filter((g) => g && g.n > 0).map((g) => `${g.n}Ø${BARS[g.id].t}`).join(' + ');
+const f2 = (v) => (+v).toFixed(2).replace(/^0\./, '.');
+const achurar = (x, y, w, h, s = 0.08) => { // achurado a 45° dentro del rectángulo
+  const E = []; for (let k = -h; k < w; k += s) { const a = [x + Math.max(k, 0), y + Math.max(-k, 0)], t2 = Math.min(w - Math.max(k, 0), h - Math.max(-k, 0)); if (t2 > 0.005) E.push(cL(a, [a[0] + t2, a[1] + t2], 'EST-ACHURADO')); }
+  return E;
+};
+function marco(E, x0, y0, x1, y1, titulo, escala) { // marco y cajetín al pie a la derecha
+  const m = 0.6; x0 -= m; y0 -= m + 3.2; x1 += m; y1 += m;
+  const W = Math.max(x1 - x0, 12), cx = x0 + W - 10;
+  E.push(cRect(x0, y0, W, y1 - y0, 'EST-MARCO'), cRect(cx, y0, 10, 3.2, 'EST-MARCO'));
+  [0.8, 1.6, 2.4].forEach((d) => E.push(cL([cx, y0 + d], [cx + 10, y0 + d], 'EST-MARCO')));
+  E.push(cL([cx + 6, y0], [cx + 6, y0 + 1.6], 'EST-MARCO'));
+  const proy = (S.fuente || 'Proyecto').replace(/^ETABS en vivo · /, '').replace(/\.EDB$/i, '');
+  E.push(cT([cx + 0.2, y0 + 2.65], `PROYECTO: ${proy}`, 0.2, 'l', 'EST-TITULOS'), cT([cx + 0.2, y0 + 1.85], `PLANO: ${titulo}`, 0.2, 'l', 'EST-TITULOS'));
+  E.push(cT([cx + 0.2, y0 + 1.05], 'DISEÑO: Ing. Dan Oliden', 0.15), cT([cx + 6.2, y0 + 1.05], `ESCALA: ${escala}`, 0.15), cT([cx + 0.2, y0 + 0.25], `f'c = ${S.cfg.fc} kg/cm²   fy = ${S.cfg.fy} kg/cm²   E.060 / E.030`, 0.15), cT([cx + 6.2, y0 + 0.25], `FECHA: ${new Date().toLocaleDateString('es-PE')}`, 0.15));
+  return { ancho: W, alto: y1 - y0, x0, y0 };
 }
-function cadCorteViga(D, i, x, nombre, th) {
-  const b = D.b / 100, h = D.h / 100, rec = D.rec / 100, de = BARS[D.estribo].d / 100, E = [];
-  E.push(cRect(x, 0, b, h), cRect(x + rec, rec, b - 2 * rec, h - 2 * rec, 'EP-ESTRIBOS'));
-  E.push(cL([x + rec + 0.005, h - rec - 0.05], [x + rec + 0.05, h - rec - 0.005], 'EP-ESTRIBOS'));
+
+// ---------- ejes de la grilla (letras en Y, números en X, igual que la planta) ----------
+function grilla() {
+  const pts = Object.values(S.geo.C || {}).map((c) => S.geo.P[c.i]).filter(Boolean);
+  const u = (v) => { const o = []; for (const x of v.sort((a, b) => a - b)) if (!o.length || x - o.at(-1) > 0.1) o.push(x); return o; };
+  const ux = u(pts.map((p) => p.x)), uy = u(pts.map((p) => p.y));
+  const nx = (x) => { const i = ux.findIndex((v) => Math.abs(v - x) < 0.1); return i < 0 ? '' : String(i + 1); };
+  const ny = (y) => { const i = uy.findIndex((v) => Math.abs(v - y) < 0.1); return i < 0 ? '' : String.fromCharCode(65 + i); };
+  return { ux, uy, nx, ny };
+}
+
+// ---------- DETALLE DE VIGAS: un eje completo (todos sus tramos) ----------
+function ejesDeVigas(story) {
+  const G = S.geo, RV = {}; for (const r of S.R.vigas) if (r.un) RV[r.un] = r;
+  const g = grilla(), ejes = {};
+  for (const [u, v] of Object.entries(G.V || {})) {
+    if (v.st !== story || !RV[u] || !RV[u].D || !RV[u].R) continue;
+    const a = G.P[v.i], b = G.P[v.j]; if (!a || !b) continue;
+    let k, s0, s1, nom;
+    if (Math.abs(a.y - b.y) < 0.05) { k = 'X|' + a.y.toFixed(2); s0 = Math.min(a.x, b.x); s1 = Math.max(a.x, b.x); nom = `EJE ${g.ny(a.y) || 'y=' + a.y.toFixed(2)}`; }
+    else if (Math.abs(a.x - b.x) < 0.05) { k = 'Y|' + a.x.toFixed(2); s0 = Math.min(a.y, b.y); s1 = Math.max(a.y, b.y); nom = `EJE ${g.nx(a.x) || 'x=' + a.x.toFixed(2)}`; }
+    else continue;
+    (ejes[k] ||= { k, nom, dir: k[0], tramos: [] }).tramos.push({ r: RV[u], s0, s1 });
+  }
+  const L = Object.values(ejes); L.forEach((e) => e.tramos.sort((p, q) => p.s0 - q.s0));
+  return L.sort((p, q) => (p.dir === q.dir ? (p.nom < q.nom ? -1 : 1) : p.dir === 'X' ? -1 : 1));
+}
+function dibujarEje(E, eje, y0, nombreViga, g, cortes) {
+  const T = eje.tramos, S0 = T[0].s0, hmax = Math.max(...T.map((t) => t.r.D.h / 100));
+  const X = (s) => s - S0 + 1.0;                     // origen local del eje
+  const nodos = [...new Set(T.flatMap((t) => [+t.s0.toFixed(3), +t.s1.toFixed(3)]))].sort((p, q) => p - q);
+  const ancho = (s) => { const iz = T.find((t) => Math.abs(t.s1 - s) < 1e-3), de = T.find((t) => Math.abs(t.s0 - s) < 1e-3); const v = [iz && iz.r.D.apDer * 2, de && de.r.D.apIzq * 2].filter((q) => q > 0); return v.length ? Math.max(...v) : 0.30; };
+  // columnas achuradas, ejes con círculo y cotas entre ejes
+  for (const s of nodos) {
+    const w = ancho(s), x = X(s) - w / 2;
+    E.push(cRect(x, y0 - 0.5, w, hmax + 1.0), ...achurar(x, y0 - 0.5, w, hmax + 1.0));
+    E.push(cL([X(s), y0 - 1.15], [X(s), y0 + hmax + 1.15], 'EST-EJES'), cC([X(s), y0 + hmax + 1.4], 0.25), cT([X(s), y0 + hmax + 1.4], eje.dir === 'X' ? g.nx(s) : g.ny(s), 0.2, 'm', 'EST-TITULOS'));
+  }
+  for (let i = 0; i < nodos.length - 1; i++) E.push(cD([X(nodos[i]), y0 - 1.0], [X(nodos[i + 1]), y0 - 1.0], [(X(nodos[i]) + X(nodos[i + 1])) / 2, y0 - 1.15], TX));
+  const xI = X(nodos[0]) - ancho(nodos[0]) / 2, xF = X(nodos.at(-1)) + ancho(nodos.at(-1)) / 2;
+  T.forEach((t, it) => {
+    const D = t.r.D, R = t.r.R, h = D.h / 100, rec = D.rec / 100, a = X(t.s0) + ancho(t.s0) / 2, b = X(t.s1) - ancho(t.s1) / 2, ln = b - a;
+    E.push(cL([a, y0], [b, y0]), cL([a, y0 + h], [b, y0 + h]));
+    if (it === 0 || Math.abs(T[it - 1].s1 - t.s0) > 1e-3) E.push(cL([a, y0], [a, y0 + h]));
+    if (it === T.length - 1 || Math.abs(T[it + 1].s0 - t.s1) > 1e-3) E.push(cL([b, y0], [b, y0 + h]));
+    const dbS = (BARS[D.barras[3][0].id] || BARS['5/8']).d / 100, gan = Math.max(0.15, 12 * dbS);
+    const yS = y0 + h - rec, yI = y0 + rec, dy = 0.045;
+    const primero = it === 0, ultimo = it === T.length - 1;
+    // acero corrido: continuo por los nudos, con gancho a 90° dentro de las columnas extremas
+    const ini = primero ? xI + 0.05 : X(t.s0), fin = ultimo ? xF - 0.05 : X(t.s1);
+    const pS = [[ini, yS], [fin, yS]], pI = [[ini, yI], [fin, yI]];
+    if (primero) { pS.unshift([ini, yS - gan]); pI.unshift([ini, yI + gan]); }
+    if (ultimo) { pS.push([fin, yS - gan]); pI.push([fin, yI + gan]); }
+    E.push(cP(pS, false, 'EST-ACERO'), cP(pI, false, 'EST-ACERO'));
+    E.push(cT([(a + b) / 2, y0 + h + 0.07], etq([D.barras[3][0]]), TX, 'c'), cT([(a + b) / 2, y0 - 0.07 - TX], etq([D.barras[2][0]]), TX, 'c'));
+    // bastones: superiores en los apoyos (longitud desde la cara), inferiores al centro
+    const Li = Math.min(R.Lb1 || ln / 3, ln), Ld = Math.min(R.Lb2 || ln / 3, ln);
+    [1, 0].forEach((f) => {
+      const ex = (i) => (D.barras[i + f] || []).slice(1), hay = (i) => ex(i).some((v) => v.n > 0), y = f ? yS - dy : yI + dy;
+      const lab = (x, s, al) => E.push(cT([x, f ? y - 0.05 - TX : y + 0.05], s, TX * 0.9, al));
+      const cot = (x1, x2) => E.push(cT([(x1 + x2) / 2, f ? y + 0.03 : y - 0.03 - TX * 0.8], f2(x2 - x1), TX * 0.8, 'c', 'EST-COTAS'));
+      if (hay(0)) { const x1 = primero ? xI + 0.08 : X(t.s0); const pts = [[x1, y], [a + Li, y]]; if (primero) pts.unshift([x1, f ? y - gan : y + gan]); E.push(cP(pts, false, 'EST-ACERO')); lab(a + 0.05, etq(ex(0)), 'l'); cot(a, a + Li); }
+      if (hay(4)) { const x2 = ultimo ? xF - 0.08 : X(t.s1); const pts = [[b - Ld, y], [x2, y]]; if (ultimo) pts.push([x2, f ? y - gan : y + gan]); E.push(cP(pts, false, 'EST-ACERO')); lab(b - 0.05, etq(ex(4)), 'r'); cot(b - Ld, b); }
+      if (hay(2)) { const x1 = a + ln / 4 - 0.15, x2 = b - ln / 4 + 0.15; E.push(cL([x1, y], [x2, y], 'EST-ACERO')); lab((a + b) / 2, etq(ex(2)), 'c'); cot(x1, x2); }
+    });
+    if (D.lat && D.lat.n > 0) E.push(cL([a - 0.1, y0 + h / 2], [b + 0.1, y0 + h / 2], 'EST-ACERO'), cT([(a + b) / 2, y0 + h / 2 + 0.03], `${D.lat.n}Ø${BARS[D.lat.id].t} (lateral)`, TX * 0.8, 'c'));
+    // estribos: rótulo del tramo y los estribos de los extremos dibujados
+    E.push(cT([(a + b) / 2, y0 - 0.48], `□Ø${BARS[D.estribo].t}: ${String(R.distribucion || '').replace(/\s+/g, ' ')}`, TX * 0.9, 'c'));
+    try { for (const x of posicionesEstribos(D, R).filter((v) => v < 0.8 || v > ln - 0.8)) E.push(cL([a + x, y0 + rec * 0.6], [a + x, y0 + h - rec * 0.6], 'EST-ESTRIBOS')); } catch (e) {}
+    // cortes: apoyo izquierdo, centro y apoyo derecho (secciones iguales repiten número)
+    const marcas = [[0, a + Math.min(0.5, ln / 5)], [2, a + ln * 0.62], [4, b - Math.min(0.5, ln / 5)]];
+    let nIzq = 0;
+    for (const [i, xm] of marcas) {
+      const firma = `${D.b}x${D.h}|${JSON.stringify(D.barras[i])}|${JSON.stringify(D.barras[i + 1])}|${D.capas}|${D.estribo}|${JSON.stringify(D.lat || 0)}`;
+      let c = cortes.find((q) => q.firma === firma); if (!c) { c = { firma, n: cortes.length + 1, D, i }; cortes.push(c); }
+      if (i === 0) nIzq = c.n; else if (i === 4 && nIzq === c.n && ln < 3) continue;
+      E.push(cP([[xm - 0.08, y0 + h + 0.3], [xm, y0 + h + 0.3], [xm, y0 + h + 0.05]], false, 'EST-TITULOS', 0.012), cP([[xm - 0.08, y0 - 0.3], [xm, y0 - 0.3], [xm, y0 - 0.05]], false, 'EST-TITULOS', 0.012), cT([xm + 0.04, y0 + h + 0.22], String(c.n), TX, 'l', 'EST-TITULOS'), cT([xm + 0.04, y0 - 0.32], String(c.n), TX, 'l', 'EST-TITULOS'));
+    }
+  });
+  const sec = [...new Set(T.map((t) => `${f2(t.r.D.b / 100)}x${f2(t.r.D.h / 100)}`))].join(' / ');
+  E.push(cT([xI, y0 + hmax + 2.0], `${nombreViga} (${sec}) — ${eje.nom}`, TT, 'l', 'EST-TITULOS'), cL([xI, y0 + hmax + 1.95], [xI + 7, y0 + hmax + 1.95], 'EST-TITULOS'));
+  return { x1: xF + 0.5 };
+}
+function dibujarCorte(E, c, x, y) { // corte a esc. 1/25: se dibuja al doble y se acota con la medida real
+  const k = 2, D = c.D, i = c.i, b = D.b / 100 * k, h = D.h / 100 * k, rec = D.rec / 100 * k, de = BARS[D.estribo].d / 100 * k;
+  E.push(cRect(x, y, b, h), cRect(x + rec, y + rec, b - 2 * rec, h - 2 * rec, 'EST-ESTRIBOS'), cL([x + rec + 0.01, y + h - rec - 0.11], [x + rec + 0.11, y + h - rec - 0.01], 'EST-ESTRIBOS'));
   [1, 0].forEach((f) => {
-    const [corr, ...extra] = D.barras[i + f], filas = D.capas === 2 ? [[corr], extra] : [D.barras[i + f]];
+    const grs = D.barras[i + f] || [], [corr, ...extra] = grs, filas = D.capas === 2 ? [[corr], extra] : [grs];
     filas.forEach((grupos, capa) => {
-      const lista = grupos.flatMap((g) => Array(Math.max(0, g.n)).fill(BARS[g.id].d / 100)); if (!lista.length) return;
-      const off = rec + de + lista[0] / 2 + capa * (lista[0] + 0.025), yy = f ? h - off : off;
+      const lista = grupos.filter(Boolean).flatMap((gr) => Array(Math.max(0, gr.n)).fill(BARS[gr.id].d / 100 * k)); if (!lista.length) return;
+      const off = rec + de + lista[0] / 2 + capa * (lista[0] + 0.025 * k), yy = f ? y + h - off : y + off;
       lista.forEach((d, j) => { const a = x + rec + de + d / 2, bb = x + b - rec - de - d / 2; E.push(cB([lista.length === 1 ? x + b / 2 : a + (bb - a) * j / (lista.length - 1), yy], d / 2)); });
-      E.push(cT([x - 0.04, yy - th * 0.35], etq(grupos), th * 0.75, 'r'));
+      if (capa === 0) E.push(cL([x - 0.05, yy], [x - 0.35, yy], 'EST-COTAS'), cT([x - 0.38, yy - TS * 0.4], etq(grs), TS, 'r'));
     });
   });
-  if (D.lat && D.lat.n > 0) { const d = BARS[D.lat.id].d / 100; E.push(cB([x + rec + de + d / 2, h / 2], d / 2), cB([x + b - rec - de - d / 2, h / 2], d / 2)); }
-  E.push(cT([x + b / 2, h + 0.12], nombre, th * 1.1, 'c'), cD([x, -0.12], [x + b, -0.12], [x + b / 2, -0.25], th * 0.8), cD([x + b + 0.1, 0], [x + b + 0.1, h], [x + b + 0.25, h / 2], th * 0.8));
-  return E;
+  if (D.lat && D.lat.n > 0) { const d = BARS[D.lat.id].d / 100 * k; E.push(cB([x + rec + de + d / 2, y + h / 2], d / 2), cB([x + b - rec - de - d / 2, y + h / 2], d / 2), cL([x - 0.05, y + h / 2], [x - 0.35, y + h / 2], 'EST-COTAS'), cT([x - 0.38, y + h / 2 - TS * 0.4], `${D.lat.n}Ø${BARS[D.lat.id].t}`, TS, 'r')); }
+  E.push(cD([x, y - 0.15], [x + b, y - 0.15], [x + b / 2, y - 0.3], TS, f2(D.b / 100)), cD([x + b + 0.15, y], [x + b + 0.15, y + h], [x + b + 0.35, y + h / 2], TS, f2(D.h / 100)));
+  E.push(cT([x + b / 2, y + h + 0.2], `CORTE ${c.n}-${c.n}`, TS * 1.4, 'c', 'EST-TITULOS'), cT([x + b / 2, y - 0.62], `□Ø${BARS[D.estribo].t}`, TS, 'c'));
+  return b + 2.0;
 }
-
-// ---------- COLUMNA: sección con barras y elevación con zonas de confinamiento ----------
-function cadColumna(r) {
-  const res = CPRO.res; if (!res || S.sel.columnas !== r.key) return null;
-  const inp = res.input_data, est = res.estribos, E = [];
-  const b = inp.b / 100, hc = inp.h / 100, rec = 0.04, th = 0.05;
-  const lista = CPRO.obtenerListaVarillas(inp), stW = inp.b - 8, stH = inp.h - 8, dbe = (est.db_est_cm || 0.95);
-  E.push(cRect(0, 0, b, hc), cRect(rec, rec, b - 2 * rec, hc - 2 * rec, 'EP-ESTRIBOS'));
-  E.push(cL([rec + 0.005, hc - rec - 0.05], [rec + 0.05, hc - rec - 0.005], 'EP-ESTRIBOS'));
-  for (const v of lista) {
-    const off = dbe + v.db / 2, X = (4 + off + (stW ? v.x * (stW - 2 * off) / stW : 0)) / 100, Y = (4 + off + (stH ? v.y * (stH - 2 * off) / stH : 0)) / 100;
-    E.push(cB([X, hc - Y], v.db / 200));
-  }
-  E.push(cT([b / 2, hc + 0.12], `COLUMNA ${r.lab} · ${r.story}`, th * 1.4, 'c'), cT([b / 2, -0.3], res.rotulo_acero || '', th, 'c'), cT([b / 2, -0.4], `${inp.b}x${inp.h} cm`, th * 0.9, 'c'));
-  E.push(cD([0, -0.12], [b, -0.12], [b / 2, -0.2], th * 0.8), cD([b + 0.1, 0], [b + 0.1, hc], [b + 0.22, hc / 2], th * 0.8));
-  // elevación
-  const x0 = b + 1.0, H = r.hPiso || (r.hl + (r.hVigaPiso || 0.5)), hv = r.hVigaPiso || 0.5, hn = Math.max(0.5, H - hv), lo = est.lo_m || 0.5, so = (est.so_cm || 10) / 100, sf = (est.s_fuera_cm || 20) / 100;
-  E.push(cRect(x0, 0, b, hn), cRect(x0 - 0.3, hn, b + 0.6, hv, 'EP-APOYOS'));
-  E.push(cL([x0 + rec, -0.3], [x0 + rec, H + 0.4], 'EP-ACERO'), cL([x0 + b - rec, -0.3], [x0 + b - rec, H + 0.4], 'EP-ACERO'));
-  const ys = new Set([0.05]); let y = 0.05; for (let k = 0; k < (est.num_estribos_conf || 0) && y + so <= lo + 1e-9; k++) { y += so; ys.add(+y.toFixed(3)); }
-  while (y + sf <= hn / 2 + 1e-9) { y += sf; ys.add(+y.toFixed(3)); }
-  [...ys].forEach((v) => { ys.add(+(hn - v).toFixed(3)); });
-  for (const v of ys) E.push(cL([x0 + rec * 0.6, v], [x0 + b - rec * 0.6, v], 'EP-ESTRIBOS'));
-  E.push(cD([x0 + b + 0.15, 0], [x0 + b + 0.15, lo], [x0 + b + 0.35, lo / 2], th * 0.8, `Lo=${m2(lo)}`), cD([x0 + b + 0.15, hn - lo], [x0 + b + 0.15, hn], [x0 + b + 0.35, hn - lo / 2], th * 0.8, `Lo=${m2(lo)}`));
-  E.push(cD([x0 - 0.15, 0], [x0 - 0.15, hn], [x0 - 0.4, hn / 2], th * 0.8, `hn=${m2(hn)}`));
-  E.push(cT([x0 + b / 2, H + 0.55], 'ELEVACIÓN', th * 1.2, 'c'), cT([x0 - 0.3, -0.5], est.rotulo_estribos || '', th));
-  return { clave: 'C|' + r.key, titulo: `Columna ${r.lab}`, ancho: x0 + b + 1.5, alto: H + 0.8, ents: E };
-}
-
-// ---------- ZAPATA: planta con parrilla y corte ----------
-function cadZapata(z) {
-  if (!z || !z.L) return null;
-  const L = z.L, B = z.B, hz = z.c?.h || 0.6, db = BARS[z.db] || BARS['5/8'], E = [], th = 0.07, rec = 0.075;
-  const yc = hz + 1.2; // la planta va arriba del corte
-  E.push(cRect(0, yc, L, B), cRect(L / 2 - z.cx / 2 - (z.ox || 0), yc + B / 2 - z.cy / 2 - (z.oy || 0), z.cx, z.cy, 'EP-APOYOS'));
-  const barras = (n, s, largo, ancho, horiz) => {
-    const out = [], k = Math.max(2, n), paso = (ancho - 2 * rec) / (k - 1);
-    for (let i = 0; i < k; i++) { const t = rec + i * paso; out.push(horiz ? cL([rec, yc + t], [L - rec, yc + t], 'EP-ACERO') : cL([t, yc + rec], [t, yc + B - rec], 'EP-ACERO')); }
-    return out;
-  };
-  E.push(...barras(z.fL.n, z.fL.s, L, B, true), ...barras(z.fB.n, z.fB.s, B, L, false));
-  E.push(cT([L + 0.15, yc + B * 0.7], `${z.fL.n} Ø${db.t} @ ${m2(z.fL.s / 100)} (en L)`, th), cT([L + 0.15, yc + B * 0.3], `${z.fB.n} Ø${db.t} @ ${m2(z.fB.s / 100)} (en B)`, th));
-  E.push(cD([0, yc + B + 0.15], [L, yc + B + 0.15], [L / 2, yc + B + 0.3], th, `L=${m2(L)}`), cD([-0.15, yc], [-0.15, yc + B], [-0.3, yc + B / 2], th, `B=${m2(B)}`));
-  E.push(cT([0, yc + B + 0.55], `ZAPATA ${z.lab}`, th * 1.8));
-  // corte
-  E.push(cRect(0, 0, L, hz), cRect(L / 2 - z.cx / 2 - (z.ox || 0), hz, z.cx, 0.6, 'EP-APOYOS'));
-  E.push(cP([[rec, rec + 0.15], [rec, rec], [L - rec, rec], [L - rec, rec + 0.15]], false, 'EP-ACERO'));
-  const k = Math.max(2, z.fB.n), paso = (L - 2 * rec) / (k - 1); for (let i = 0; i < k; i++) E.push(cB([rec + i * paso, rec + db.d / 100 * 1.5], db.d / 200));
-  E.push(cD([L + 0.15, 0], [L + 0.15, hz], [L + 0.3, hz / 2], th, `h=${m2(hz)}`), cT([L / 2, -0.25], 'CORTE', th * 1.2, 'c'));
-  return { clave: 'Z|' + z.key, titulo: `Zapata ${z.lab}`, ancho: L + 2.5, alto: yc + B + 0.8, ents: E };
-}
-
-// ---------- LOSA: vigueta típica con bastones + sección ----------
-function cadLosa() {
-  const p = S.losa || L0, r = calcLosa(p); if (!r) return null;
-  const h = r.h, E = [], th = 0.06, apo = 0.25, rec = 0.03;
-  let x = 0; const xs = [0];
-  r.Ls.forEach((L) => { x += apo + L; xs.push(x); });
-  const tot = x + apo;
-  xs.forEach((xi) => E.push(cRect(xi, -0.35, apo, h + 0.35, 'EP-APOYOS')));
-  E.push(cL([0, h], [tot, h]), cL([0, 0], [tot, 0]));
-  r.Ls.forEach((L, i) => { // positivo por tramo
-    const a = xs[i] + apo, bb = xs[i + 1];
-    E.push(cL([a - 0.15, rec], [bb + 0.15, rec], 'EP-ACERO'), cT([(a + bb) / 2, rec + 0.03], r.Tm[i].arm, th, 'c'));
-    E.push(cD([a, -0.5], [bb, -0.5], [(a + bb) / 2, -0.62], th, m2(L)));
+function planoVigas(story) {
+  if (!story) return null;
+  const ejes = ejesDeVigas(story); if (!ejes.length) return null;
+  const g = grilla(), E = [], cortes = [], nP = String(story).replace(/\D+/g, '') || '1';
+  let y = 0, xMax = 10;
+  ejes.forEach((eje, n) => {
+    const hmax = Math.max(...eje.tramos.map((t) => t.r.D.h / 100));
+    y -= hmax + 3.6;
+    const r = dibujarEje(E, eje, y, `V-${nP}${String(n + 1).padStart(2, '0')}`, g, cortes); xMax = Math.max(xMax, r.x1);
   });
-  r.A.forEach((o, i) => { // negativos en apoyos
-    const ext = i === 0 || i === r.n, Lizq = r.Ls[i - 1] || 0, Lder = r.Ls[i] || 0, c = xs[i] + apo / 2;
-    const ia = i === 0 ? xs[0] + 0.05 : c - (ext ? 1 / 5 : 1 / 3) * Lizq - apo / 2, ib = i === r.n ? tot - 0.05 : c + (ext ? 1 / 5 : 1 / 3) * Lder + apo / 2;
-    E.push(cL([ia, h - rec], [ib, h - rec], 'EP-ACERO'), cT([c, h + 0.04], o.arm, th, 'c'));
-  });
-  E.push(cT([0, h + 0.4], `LOSA ${r.al ? 'ALIGERADA' : 'MACIZA'} h=${m2(h)} · vigueta típica`, th * 1.6));
-  // sección típica
-  const x0 = tot + 1.0;
-  if (r.al) {
-    E.push(cRect(x0, h - 0.05, 0.4, 0.05), cRect(x0, 0, 0.1, h - 0.05), cRect(x0 + 0.1, 0, 0.3, h - 0.05, 'EP-APOYOS'));
-    E.push(cB([x0 + 0.05, rec + 0.01], 0.006), cB([x0 + 0.05, h - rec - 0.01], 0.006), cL([x0, h - 0.025], [x0 + 0.4, h - 0.025], 'EP-ACERO'));
-    E.push(cT([x0 + 0.2, h + 0.08], 'SECCIÓN TÍPICA', th, 'c'), cT([x0 + 0.25, h / 3], 'ladrillo', th * 0.7, 'c'), cT([x0 + 0.2, -0.12], 'temperatura Ø1/4" @ 0.25', th * 0.7, 'c'));
-    E.push(cD([x0, -0.25], [x0 + 0.4, -0.25], [x0 + 0.2, -0.35], th * 0.8));
-  } else {
-    E.push(cRect(x0, 0, 1.0, h), cT([x0 + 0.5, h + 0.08], 'SECCIÓN (1 m)', th, 'c'));
-    for (let k = 0; k < 5; k++) E.push(cB([x0 + 0.1 + k * 0.2, rec], 0.005), cB([x0 + 0.1 + k * 0.2, h - rec], 0.005));
-  }
-  E.push(cD([x0 + 0.5, 0], [x0 + 0.5, h], [x0 + 0.65, h / 2], th * 0.8));
-  return { clave: 'LOSA', titulo: 'Losa', ancho: x0 + 1.5, alto: h + 0.6, ents: E };
+  // cortes (esc. 1/25) en filas al pie
+  let x = 1.5, yc = y - 3.2, alto = 0, xm = 0; const lim = Math.max(xMax, 16);
+  for (const c of cortes) { const hc = c.D.h / 100 * 2, bc = c.D.b / 100 * 2 + 2.0; if (x + bc > lim) { x = 1.5; yc -= alto + 2.2; alto = 0; } alto = Math.max(alto, hc); x += dibujarCorte(E, c, x, yc - hc); xm = Math.max(xm, x); }
+  E.push(cT([1, y - 2.4], 'CORTES DE VIGAS  ESC. 1/25', TT, 'l', 'EST-TITULOS'));
+  E.push(cT([1, 1.2], `DETALLE DE VIGAS — ${story}  ESC. 1/50`, 0.35, 'l', 'EST-TITULOS'));
+  const m = marco(E, 0, yc - alto - 1.2, Math.max(xMax, xm) + 0.5, 2.0, `DETALLE DE VIGAS — ${story}`, '1/50 · cortes 1/25');
+  return { clave: 'PV|' + story, titulo: `Detalle de vigas ${story}`, ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
 }
 
-// ---------- ESCALERA: perfil con pasos, losa inclinada y acero ----------
-function cadEscalera() {
-  const r = calcEsc(S.esc || E0), E = [], th = 0.06, P = +r.P, CP = +r.CP, t = +r.t, Ln = +r.Ln, n = Math.max(1, Math.round(Ln / P)), H = n * CP, rec = 0.025;
+// ---------- CUADRO DE COLUMNAS ----------
+function datosColumna(r) {
+  const cur = CPRO.res && S.sel.columnas === r.key ? CPRO.res : null, cd = S.cd && S.cd[r.key];
+  const inp = cur ? cur.input_data : { b: r.b, h: r.h, modo_armadura: 'uniforme', num_varillas: r.n, db_long: r.db };
+  const acero = (cur && cur.rotulo_acero) || (cd && cd.res && cd.res.rotulo_acero) || (r.res && r.res.rotulo_acero) || `${r.n} varillas`;
+  const est = (cur && cur.estribos && cur.estribos.rotulo_estribos) || (r.res && r.res.estribos && r.res.estribos.rotulo_estribos) || '';
+  return { inp, acero: String(acero), est: String(est), dbe: (cur && cur.estribos && cur.estribos.db_est_cm) || r.dbe || 0.95, b: inp.b, h: inp.h };
+}
+function planoColumnas() {
+  const L = S.R.columnas.filter((r) => r.b && r.h && r.n); if (!L.length) return null;
+  const g = grilla(), tipos = [];
+  for (const r of L) {
+    const d = datosColumna(r), firma = `${d.b}x${d.h}|${d.acero}|${d.est}`;
+    let t = tipos.find((q) => q.firma === firma); if (!t) { t = { firma, d, pisos: new Set(), ubic: new Set() }; tipos.push(t); }
+    t.pisos.add(r.story); const p = S.geo.C && S.geo.C[r.un] && S.geo.P[S.geo.C[r.un].i]; if (p) t.ubic.add(`${g.ny(p.y)}-${g.nx(p.x)}`);
+  }
+  tipos.sort((p, q) => q.d.b * q.d.h - p.d.b * p.d.h);
+  const E = [], cols = [['TIPO', 1.4], ['SECCIÓN (esc. 1/25)', 3.2], ['ACERO LONGITUDINAL', 3.4], ['ESTRIBOS', 5.6], ['NIVELES', 3.0], ['UBICACIÓN (EJES)', 4.2]];
+  const W = cols.reduce((s, c) => s + c[1], 0), xs = cols.reduce((a, c) => [...a, a.at(-1) + c[1]], [0]);
+  const wrap = (s, n) => { const o = []; let l = ''; for (const w of String(s).split(' ')) { if ((l + ' ' + w).trim().length > n && l) { o.push(l.trim()); l = w; } else l += ' ' + w; } o.push(l.trim()); return o; };
+  const multi = (x, ym, s, n) => wrap(s, n).forEach((l, i, a) => E.push(cT([x, ym + (a.length - 1) * 0.11 - i * 0.22], l, TX * 0.9, 'c')));
+  let y = 0;
+  E.push(cT([0, 1.0], 'CUADRO DE COLUMNAS', 0.35, 'l', 'EST-TITULOS'));
+  E.push(cRect(0, y - 0.6, W, 0.6, 'EST-MARCO')); xs.slice(1, -1).forEach((x) => E.push(cL([x, y], [x, y - 0.6], 'EST-MARCO'))); cols.forEach(([t], i) => E.push(cT([xs[i] + cols[i][1] / 2, y - 0.36], t, TX, 'c', 'EST-TITULOS')));
+  y -= 0.6;
+  tipos.forEach((t, n) => {
+    const k = 2, b = t.d.b / 100 * k, h = t.d.h / 100 * k, fila = Math.max(h + 1.0, 1.6);
+    E.push(cRect(0, y - fila, W, fila, 'EST-MARCO')); xs.slice(1, -1).forEach((x) => E.push(cL([x, y], [x, y - fila], 'EST-MARCO')));
+    const cx = xs[1] + (cols[1][1] - b) / 2, cy = y - fila + (fila - h) / 2 + 0.1, rec = 0.04 * k;
+    E.push(cRect(cx, cy, b, h), cRect(cx + rec, cy + rec, b - 2 * rec, h - 2 * rec, 'EST-ESTRIBOS'), cL([cx + rec + 0.01, cy + h - rec - 0.11], [cx + rec + 0.11, cy + h - rec - 0.01], 'EST-ESTRIBOS'));
+    try {
+      const stW = t.d.inp.b - 8, stH = t.d.inp.h - 8;
+      for (const v of CPRO.obtenerListaVarillas(t.d.inp)) {
+        const off = t.d.dbe + v.db / 2, Xb = (4 + off + (stW > 0 ? v.x * (stW - 2 * off) / stW : 0)) / 100 * k, Yb = (4 + off + (stH > 0 ? v.y * (stH - 2 * off) / stH : 0)) / 100 * k;
+        E.push(cB([cx + Xb, cy + h - Yb], v.db / 200 * k));
+      }
+    } catch (e) {}
+    E.push(cD([cx, cy - 0.12], [cx + b, cy - 0.12], [cx + b / 2, cy - 0.25], TS, f2(t.d.b / 100)), cD([cx + b + 0.12, cy], [cx + b + 0.12, cy + h], [cx + b + 0.3, cy + h / 2], TS, f2(t.d.h / 100)));
+    const ym = y - fila / 2 - TX / 2;
+    E.push(cT([xs[0] + cols[0][1] / 2, ym], `C-${n + 1}`, TT * 0.8, 'c', 'EST-TITULOS'));
+    multi(xs[2] + cols[2][1] / 2, ym, t.d.acero.replace(/ϕ|ø/g, 'Ø'), 22);
+    multi(xs[3] + cols[3][1] / 2, ym, t.d.est.replace(/ϕ|ø/g, 'Ø'), 36);
+    multi(xs[4] + cols[4][1] / 2, ym, [...t.pisos].join(', '), 22);
+    multi(xs[5] + cols[5][1] / 2, ym, [...t.ubic].sort().join(', ') || '—', 30);
+    y -= fila;
+  });
+  E.push(cT([0, y - 0.5], 'Recubrimiento 4 cm. Primer estribo a 0.05 de la cara; espaciamiento de confinamiento en la longitud Lo de cada nudo; traslapes en el tercio central.', TX * 0.9));
+  const m = marco(E, 0, y - 1.0, W, 1.6, 'CUADRO DE COLUMNAS', '1/25');
+  return { clave: 'PCOL', titulo: 'Cuadro de columnas', ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
+}
+
+// ---------- PLANTA Y CUADRO DE CIMENTACIÓN ----------
+function planoCimentacion() {
+  const Z = S.R.zapatas.filter((z) => z.p && z.L && z.B); if (!Z.length) return null;
+  const g = grilla(), E = [], tipos = [];
+  for (const z of Z) {
+    const firma = `${z.L.toFixed(2)}x${z.B.toFixed(2)}x${(z.c?.h || 0.6).toFixed(2)}|${z.fL?.s}|${z.fB?.s}|${z.db}`;
+    let t = tipos.find((q) => q.firma === firma); if (!t) { t = { firma, z, n: 0 }; tipos.push(t); } t.n++; z._tipo = t;
+  }
+  tipos.sort((p, q) => q.z.L * q.z.B - p.z.L * p.z.B).forEach((t, i) => { t.nom = `Z-${i + 1}`; });
+  const xsP = Z.map((z) => z.p.x).concat(g.ux), ysP = Z.map((z) => z.p.y).concat(g.uy);
+  const x0 = Math.min(...xsP) - 2.5, y0 = Math.min(...ysP) - 2.5, X = (x) => x - x0, Y = (y) => y - y0, xw = Math.max(...xsP) - x0 + 2.5, yh = Math.max(...ysP) - y0 + 2.5;
+  g.ux.forEach((x, i) => E.push(cL([X(x), 0.8], [X(x), yh - 0.8], 'EST-EJES'), cC([X(x), yh - 0.5], 0.3), cT([X(x), yh - 0.5], String(i + 1), 0.25, 'm', 'EST-TITULOS')));
+  g.uy.forEach((y, j) => E.push(cL([0.8, Y(y)], [xw - 0.8, Y(y)], 'EST-EJES'), cC([0.5, Y(y)], 0.3), cT([0.5, Y(y)], String.fromCharCode(65 + j), 0.25, 'm', 'EST-TITULOS')));
+  for (let i = 0; i < g.ux.length - 1; i++) E.push(cD([X(g.ux[i]), 1.2], [X(g.ux[i + 1]), 1.2], [(X(g.ux[i]) + X(g.ux[i + 1])) / 2, 1.05], TX * 1.2));
+  for (let j = 0; j < g.uy.length - 1; j++) E.push(cD([1.2, Y(g.uy[j])], [1.2, Y(g.uy[j + 1])], [1.05, (Y(g.uy[j]) + Y(g.uy[j + 1])) / 2], TX * 1.2));
+  // vigas de cimentación (ocultas, bajo el terreno)
+  for (const v of S.R.vcim || []) {
+    const a = S.R.zapatas.find((z) => z.key === v.fromKey)?.p, b = S.R.zapatas.find((z) => z.key === v.toKey)?.p; if (!a || !b) continue;
+    const bw = (v.b > 3 ? v.b / 100 : v.b || 0.4) / 2, hv = v.h > 3 ? v.h / 100 : v.h || 0.6, horiz = Math.abs(a.y - b.y) < Math.abs(a.x - b.x);
+    if (horiz) E.push(cL([X(a.x), Y(a.y) - bw], [X(b.x), Y(b.y) - bw], 'EST-OCULTO'), cL([X(a.x), Y(a.y) + bw], [X(b.x), Y(b.y) + bw], 'EST-OCULTO'));
+    else E.push(cL([X(a.x) - bw, Y(a.y)], [X(b.x) - bw, Y(b.y)], 'EST-OCULTO'), cL([X(a.x) + bw, Y(a.y)], [X(b.x) + bw, Y(b.y)], 'EST-OCULTO'));
+    E.push(cT([(X(a.x) + X(b.x)) / 2 + (horiz ? 0 : bw + 0.08), (Y(a.y) + Y(b.y)) / 2 + (horiz ? bw + 0.08 : 0)], `VC (${f2(bw * 2)}x${f2(hv)})`, TX, horiz ? 'c' : 'l'));
+  }
+  for (const z of Z) {
+    const cx = X(z.p.x), cy = Y(z.p.y), zx = cx + (z.ox || 0) - z.L / 2, zy = cy + (z.oy || 0) - z.B / 2, ccx = z.cx || 0.3, ccy = z.cy || 0.3;
+    E.push(cRect(zx, zy, z.L, z.B), cRect(cx - ccx / 2, cy - ccy / 2, ccx, ccy), ...achurar(cx - ccx / 2, cy - ccy / 2, ccx, ccy, 0.05));
+    E.push(cT([zx + 0.08, zy + 0.08], z._tipo.nom, TX * 1.1, 'l', 'EST-TITULOS'));
+  }
+  E.push(cT([0, yh + 0.6], 'PLANTA DE CIMENTACIÓN  ESC. 1/50', 0.35, 'l', 'EST-TITULOS'));
+  // cuadro de zapatas
+  const qx = xw + 1.5, cols = [['TIPO', 1.2], ['L (m)', 1.2], ['B (m)', 1.2], ['hz (m)', 1.2], ['ACERO // L', 2.6], ['ACERO // B', 2.6], ['CANT.', 1.0]];
+  const xs = cols.reduce((a, c) => [...a, a.at(-1) + c[1]], [qx]); let y = yh;
+  E.push(cT([qx, y + 0.6], 'CUADRO DE ZAPATAS', 0.3, 'l', 'EST-TITULOS'), cRect(qx, y - 0.55, xs.at(-1) - qx, 0.55, 'EST-MARCO')); xs.slice(1, -1).forEach((x) => E.push(cL([x, y], [x, y - 0.55], 'EST-MARCO')));
+  cols.forEach(([t], i) => E.push(cT([xs[i] + cols[i][1] / 2, y - 0.33], t, TX, 'c', 'EST-TITULOS'))); y -= 0.55;
+  for (const t of tipos) {
+    const z = t.z, db = BARS[z.db] || BARS['5/8'];
+    E.push(cRect(qx, y - 0.45, xs.at(-1) - qx, 0.45, 'EST-MARCO')); xs.slice(1, -1).forEach((x) => E.push(cL([x, y], [x, y - 0.45], 'EST-MARCO')));
+    [t.nom, f2(z.L), f2(z.B), f2(z.c?.h || 0.6), `Ø${db.t} @ ${f2((z.fL?.s || 20) / 100)}`, `Ø${db.t} @ ${f2((z.fB?.s || 20) / 100)}`, t.n].forEach((s, i) => E.push(cT([xs[i] + cols[i][1] / 2, y - 0.28], s, TX, 'c')));
+    y -= 0.45;
+  }
+  // detalle típico de zapata (esc. 1/25 → al doble)
+  const z = tipos[0].z, k = 2, Lz = Math.min(z.L, 2.2) * k, hz = (z.c?.h || 0.6) * k, Df = Math.max(S.cfg.Df || 1.5, (z.c?.h || 0.6) + 0.5) * k, dx = qx + 0.8, dyb = y - 1.8 - Df, ccx = (z.cx || 0.3) * k;
+  E.push(cRect(dx, dyb, Lz, hz), cRect(dx + Lz / 2 - ccx / 2, dyb + hz, ccx, Df - hz + 0.3 * k), cRect(dx - 0.1 * k, dyb - 0.1 * k, Lz + 0.2 * k, 0.1 * k, 'EST-OCULTO'));
+  const r7 = 0.075 * k;
+  E.push(cP([[dx + r7, dyb + r7 + 0.15 * k], [dx + r7, dyb + r7], [dx + Lz - r7, dyb + r7], [dx + Lz - r7, dyb + r7 + 0.15 * k]], false, 'EST-ACERO'));
+  for (let i = 0; i < 7; i++) E.push(cB([dx + r7 + i * (Lz - 2 * r7) / 6, dyb + r7 + 0.02 * k], 0.008 * k));
+  E.push(cL([dx + Lz / 2 - ccx / 2 + 0.04 * k, dyb + r7], [dx + Lz / 2 - ccx / 2 + 0.04 * k, dyb + Df + 0.3 * k], 'EST-ACERO'), cL([dx + Lz / 2 + ccx / 2 - 0.04 * k, dyb + r7], [dx + Lz / 2 + ccx / 2 - 0.04 * k, dyb + Df + 0.3 * k], 'EST-ACERO'));
+  E.push(cL([dx - 0.6, dyb + Df], [dx + Lz + 0.6, dyb + Df]), cT([dx + Lz + 0.65, dyb + Df - 0.05], 'N.T.N.', TX), cD([dx + Lz + 0.3, dyb], [dx + Lz + 0.3, dyb + Df], [dx + Lz + 0.5, dyb + Df / 2], TX, `Df=${f2(Df / k)}`));
+  E.push(cD([dx - 0.3, dyb], [dx - 0.3, dyb + hz], [dx - 0.5, dyb + hz / 2], TX, `hz=${f2(hz / k)}`), cT([dx + Lz / 2, dyb - 0.55], 'Solado e = 0.10  C:H 1:12', TX, 'c'), cT([dx + Lz / 2, dyb + r7 + 0.12], `Ø${(BARS[z.db] || BARS['5/8']).t} @ ver cuadro (ambas direcciones)`, TX * 0.9, 'c'), cT([dx, dyb + Df + 0.4 * k], 'DETALLE TÍPICO DE ZAPATA  ESC. 1/25', TT * 0.8, 'l', 'EST-TITULOS'));
+  // especificaciones técnicas
+  const ny = dyb - 1.4, notas = ['ESPECIFICACIONES TÉCNICAS', `CONCRETO: f'c = ${S.cfg.fc} kg/cm² (zapatas, vigas de cimentación, columnas, vigas y losas)`, `ACERO: fy = ${S.cfg.fy} kg/cm² (ASTM A615 grado 60)`, 'SOLADO: C:H 1:12, e = 0.10 m', `CAPACIDAD PORTANTE ADMISIBLE: q = ${S.cfg.qadm} kg/cm² (verificar con estudio de suelos)`, `PROFUNDIDAD DE CIMENTACIÓN: Df = ${f2(Df / k)} m`, 'RECUBRIMIENTOS: zapatas 7.5 cm · vigas de cimentación 5 cm · columnas y vigas 4 cm · losas 2 cm', 'NORMAS: RNE E.020, E.030, E.050, E.060'];
+  notas.forEach((s, i) => E.push(cT([qx, ny - i * 0.3], s, i ? TX : TT * 0.8, 'l', i ? 'EST-TEXTO' : 'EST-TITULOS')));
+  const m = marco(E, 0, Math.min(0, ny - notas.length * 0.3 - 0.5), Math.max(xs.at(-1), qx + 11) + 0.3, yh + 1.2, 'PLANTA Y CUADRO DE CIMENTACIÓN', '1/50 · detalles 1/25');
+  return { clave: 'PCIM', titulo: 'Planta de cimentación', ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
+}
+
+// ---------- LOSA ALIGERADA Y ESCALERA ----------
+function planoLosa() {
+  const r = calcLosa(S.losa || L0); if (!r || !r.Ls) return null;
+  const h = r.h, E = [], apo = 0.25, rec = 0.03, k = 2;  // vigueta: altura al doble (1/25) y largo real
+  let x = 1; const xs = [x]; r.Ls.forEach((L) => { x += apo + L; xs.push(x); });
+  const tot = x + apo, H = h * k;
+  xs.forEach((xi) => E.push(cRect(xi, -0.6, apo, H + 0.6), ...achurar(xi, -0.6, apo, H + 0.6, 0.06)));
+  E.push(cL([1, H], [tot, H]), cL([1, 0], [tot, 0]));
+  r.Ls.forEach((L, i) => { const a = xs[i] + apo, b = xs[i + 1]; E.push(cL([a - 0.15, rec * k], [b + 0.15, rec * k], 'EST-ACERO'), cT([(a + b) / 2, rec * k + 0.06], r.Tm[i].arm, TX, 'c'), cD([xs[i] + apo / 2, -0.9], [xs[i + 1] + apo / 2, -0.9], [(a + b) / 2, -1.05], TX)); });
+  r.A.forEach((o, i) => {
+    const Li = r.Ls[i - 1] || 0, Ld = r.Ls[i] || 0, c = xs[i] + apo / 2, ext = i === 0 || i === r.n;
+    const ia = i === 0 ? 1.05 : c - apo / 2 - (ext ? 1 / 5 : 1 / 3) * Li, ib = i === r.n ? tot - 0.05 : c + apo / 2 + (ext ? 1 / 5 : 1 / 3) * Ld;
+    const pts = [[ia, H - rec * k], [ib, H - rec * k]]; if (i === 0) pts.unshift([ia, H - rec * k - 0.15]); if (i === r.n) pts.push([ib, H - rec * k - 0.15]);
+    E.push(cP(pts, false, 'EST-ACERO'), cT([c, H + 0.08], o.arm, TX, 'c'));
+    if (i > 0) E.push(cT([(c - apo / 2 + ia) / 2, H - rec * k - 0.2], f2(c - apo / 2 - ia), TX * 0.8, 'c', 'EST-COTAS'));
+    if (i < r.n) E.push(cT([(c + apo / 2 + ib) / 2, H - rec * k - 0.2], f2(ib - c - apo / 2), TX * 0.8, 'c', 'EST-COTAS'));
+  });
+  E.push(cT([1, H + 0.9], `DETALLE DE VIGUETA TÍPICA — LOSA ${r.al ? 'ALIGERADA' : 'MACIZA'} h = ${f2(h)}  (altura esc. 1/25)`, TT, 'l', 'EST-TITULOS'));
+  const x0 = tot + 1.2, w = 0.7 * k, hl = H - 0.05 * k, xv = x0 + 0.3 * k, bv = 0.1 * k;
+  if (r.al) {   // sección típica: ladrillo 30 · vigueta 10 · ladrillo 30, losa superior de 5 cm
+    E.push(cP([[x0, hl], [x0, H], [x0 + w, H], [x0 + w, hl], [xv + bv, hl], [xv + bv, 0], [xv, 0], [xv, hl]], true));
+    E.push(cRect(x0, 0, 0.3 * k, hl, 'EST-OCULTO'), cRect(xv + bv, 0, 0.3 * k, hl, 'EST-OCULTO'), cL([x0, 0], [x0 + w, 0], 'EST-OCULTO'));
+    E.push(cB([xv + bv / 2, rec * k], 0.016), cB([xv + bv / 2, H - rec * k], 0.016), cL([x0 + 0.03, H - 0.025 * k], [x0 + w - 0.03, H - 0.025 * k], 'EST-ACERO'));
+    E.push(cT([x0 + w / 2, H + 0.25], 'SECCIÓN TÍPICA ESC. 1/25', TX * 1.2, 'c', 'EST-TITULOS'), cT([x0 + 0.15 * k, hl / 2], 'ladrillo', TX * 0.7, 'c'), cT([xv + bv + 0.15 * k, hl / 2], 'ladrillo', TX * 0.7, 'c'), cT([x0 + w / 2, -0.45], 'Temperatura Ø1/4" @ 0.25', TX * 0.9, 'c'));
+    E.push(cD([xv, -0.12], [xv + bv, -0.12], [xv + bv / 2, -0.25], TX * 0.8, '.10'), cD([x0 + w + 0.12, 0], [x0 + w + 0.12, H], [x0 + w + 0.3, H / 2], TX * 0.8, f2(h)), cD([x0 - 0.12, hl], [x0 - 0.12, H], [x0 - 0.3, (hl + H) / 2], TX * 0.8, '.05'));
+  }
+  const m = marco(E, 0, -1.6, x0 + w + 0.6, H + 1.4, `LOSA ${r.al ? 'ALIGERADA' : 'MACIZA'} — VIGUETA TÍPICA`, '1/50 · 1/25');
+  return { clave: 'PLOSA', titulo: 'Losa', ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
+}
+function planoEscalera() {
+  const r = calcEsc(S.esc || E0); if (!r) return null;
+  const E = [], P = +r.P, CP = +r.CP, t = +r.t, Ln = +r.Ln, n = Math.max(1, Math.round(Ln / P)), H = n * CP, rec = 0.025;
   const ang = Math.atan2(H, n * P), dy = t / Math.cos(ang);
-  const pts = [[0, 0]]; for (let i = 0; i < n; i++) { pts.push([i * P, (i + 1) * CP], [(i + 1) * P, (i + 1) * CP]); }
-  pts.push([n * P, H - dy], [0, -dy]);
-  E.push(cP(pts, true));
-  const inf = [[0.05, -dy + rec + 0.02], [n * P - 0.05, H - dy + rec + 0.02]];
-  E.push(cP(inf, false, 'EP-ACERO'), cT([n * P / 2, (H - dy) / 2 - 0.15], `Ø${r.aP.id}" @ ${m2(r.aP.s / 100)} (inferior)`, th, 'c'));
-  const Lneg = Ln / 4, yS = (xx) => xx * H / (n * P) - rec - 0.02;
-  E.push(cL([0.05, yS(0.05)], [Lneg, yS(Lneg)], 'EP-ACERO'), cL([n * P - Lneg, yS(n * P - Lneg)], [n * P - 0.05, yS(n * P - 0.05)], 'EP-ACERO'));
-  E.push(cT([0, H + 0.2], `Ø${r.aN.id}" @ ${m2(r.aN.s / 100)} (negativo)  ·  temperatura Ø3/8" @ ${m2(r.sT / 100)}`, th));
-  E.push(cD([0, -dy - 0.3], [n * P, -dy - 0.3], [n * P / 2, -dy - 0.42], th, `Ln=${m2(n * P)}`), cD([n * P + 0.2, 0], [n * P + 0.2, H], [n * P + 0.35, H / 2], th));
-  E.push(cT([0, H + 0.45], `ESCALERA · paso ${m2(P)} · contrapaso ${m2(CP)} · garganta ${m2(t)}`, th * 1.6));
-  return { clave: 'ESC', titulo: 'Escalera', ancho: n * P + 1.2, alto: H + 0.8, ents: E };
+  const pts = [[0, 0]]; for (let i = 0; i < n; i++) pts.push([i * P, (i + 1) * CP], [(i + 1) * P, (i + 1) * CP]);
+  pts.push([n * P, H - dy], [0, -dy]); E.push(cP(pts, true));
+  E.push(cP([[0.05, -dy + rec + 0.15], [0.05, -dy + rec], [n * P - 0.05, H - dy + rec], [n * P - 0.05, H - dy + rec + 0.15]], false, 'EST-ACERO'));
+  const yS = (xx) => xx * H / (n * P) - rec - 0.02, Lneg = Ln / 4;
+  E.push(cL([0.05, yS(0.05)], [Lneg, yS(Lneg)], 'EST-ACERO'), cL([n * P - Lneg, yS(n * P - Lneg)], [n * P - 0.05, yS(n * P - 0.05)], 'EST-ACERO'));
+  for (let i = 1; i < 2 * n; i += 2) { const xx = i * P / 2; E.push(cB([xx, xx * H / (n * P) - dy + rec + 0.03], 0.005)); }
+  E.push(cT([n * P / 2 + 0.3, (H - dy) / 2 - 0.3], `Ø${r.aP.id}" @ ${f2(r.aP.s / 100)}`, TX), cT([0.1, yS(Lneg / 2) + 0.15], `Ø${r.aN.id}" @ ${f2(r.aN.s / 100)}`, TX), cT([n * P / 2 - 1.0, (H - dy) / 2 + 0.25], `Temp. Ø3/8" @ ${f2(r.sT / 100)}`, TX));
+  E.push(cD([0, -dy - 0.4], [n * P, -dy - 0.4], [n * P / 2, -dy - 0.55], TX, f2(n * P)), cD([n * P + 0.3, 0], [n * P + 0.3, H], [n * P + 0.5, H / 2], TX, f2(H)));
+  E.push(cT([0, H + 0.7], `ESCALERA — ${n} pasos de ${f2(P)}, contrapaso ${f2(CP)}, garganta ${f2(t)}  ESC. 1/25`, TT, 'l', 'EST-TITULOS'));
+  const m = marco(E, -0.5, -dy - 1.0, n * P + 1.2, H + 1.2, 'ESCALERA', '1/25');
+  return { clave: 'PESC', titulo: 'Escalera', ancho: m.ancho, alto: m.alto, ref: [m.x0, m.y0], ents: E };
 }
 
 // ---------- envío al puente ----------
-function elementoActualCAD() {
+function planoActual() {
   const v = vistaActual();
-  if (v === 'vigas') { const r = S.R.vigas.find((x) => x.key === S.sel.vigas); return r && cadViga(r); }
-  if (v === 'columnas') { const r = S.R.columnas.find((x) => x.key === S.sel.columnas); return r && cadColumna(r); }
-  if (v === 'zapatas') { const k = S.sel.zapatas || ZP.cur?.c1; return cadZapata(S.R.zapatas.find((x) => x.key === k)); }
-  if (v === 'losas') return cadLosa();
-  if (v === 'escaleras') return cadEscalera();
+  if (v === 'vigas') { const r = S.R.vigas.find((x) => x.key === S.sel.vigas); return planoVigas(r?.story || S.piso.vigas || S.R.vigas[0]?.story); }
+  if (v === 'columnas') return planoColumnas();
+  if (v === 'zapatas' || v === 'vcim') return planoCimentacion();
+  if (v === 'losas') return planoLosa();
+  if (v === 'escaleras') return planoEscalera();
   return null;
 }
 const urlCAD = () => (location.protocol.startsWith('http') && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api/cad' : 'http://127.0.0.1:8765/api/cad');
 async function enviarCAD(dib, silencio) {
-  if (!dib) { if (!silencio) aviso('Elige una viga, columna, zapata, la losa o la escalera para dibujarla en AutoCAD (los muros todavía no).'); return; }
+  if (!dib) { if (!silencio) aviso('Elige Vigas, Columnas, Zapatas, Losas o Escaleras para dibujar su plano en AutoCAD (los muros todavía no).'); return false; }
   dib.capas = CAPAS; dib.nuevo = CAD.nuevo; CAD.nuevo = false;
   try {
     const res = await fetch(urlCAD(), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(dib) });
-    const r = await res.json();
-    if (r.error) throw new Error(r.error);
-    logLinea(`AutoCAD: ${dib.titulo} dibujada (${r.entidades} entidades) en ${r.dibujo}`);
+    const r = await res.json(); if (r.error) throw new Error(r.error);
+    logLinea(`AutoCAD: plano «${dib.titulo}» dibujado (${r.entidades} entidades${r.errores ? `, ${r.errores} con error` : ''}) en ${r.dibujo}`);
     $('#cadEst').textContent = '● Conectado a AutoCAD · ' + r.dibujo; $('#cadEst').className = 'ok';
+    return true;
   } catch (e) {
     $('#cadEst').textContent = '● Sin AutoCAD'; $('#cadEst').className = 'bad';
-    aviso(/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? 'Para dibujar en AutoCAD usa la app de escritorio EstructuraPro (el puente con ETABS/AutoCAD), con AutoCAD abierto.' : e.message);
+    aviso(/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? 'Para dibujar en AutoCAD usa la app de escritorio EstructuraPro, con AutoCAD abierto.' : e.message);
     if (CAD.vivo) { CAD.vivo = false; $('#cadVivo').checked = false; }
+    return false;
   }
 }
-function cadAuto() { if (!CAD.vivo) return; clearTimeout(CAD.t); CAD.t = setTimeout(() => enviarCAD(elementoActualCAD(), true), 450); }
+function cadAuto() { if (!CAD.vivo) return; clearTimeout(CAD.t); CAD.t = setTimeout(() => enviarCAD(planoActual(), true), 600); }
 async function dibujarTodosCAD() {
-  const v = vistaActual(), L = v === 'vigas' ? filtrados('vigas') : v === 'zapatas' ? S.R.zapatas : [];
-  if (!L.length) return aviso('«Dibujar todos» funciona en Vigas (las del piso elegido) y en Zapatas.');
-  logLinea(`AutoCAD: dibujando ${L.length} ${v}…`);
-  for (const r of L) await enviarCAD(v === 'vigas' ? cadViga(r) : cadZapata(r), true);
+  const pisos = [...new Set(S.R.vigas.map((r) => r.story))];
+  const lista = [...pisos.map((p) => () => planoVigas(p)), planoColumnas, planoCimentacion, planoLosa, planoEscalera];
+  logLinea(`AutoCAD: dibujando el juego de planos (${lista.length} planos)…`);
+  for (const f of lista) { let d = null; try { d = f(); } catch (e) { aviso('Plano no generado: ' + e.message); } if (d && !(await enviarCAD(d, true))) break; }
 }
 (function engancharCAD() {
   const _v = elegirViga, _c = calcularC, _z = elegirZapata, _a = alCambiarViga;
@@ -5392,11 +5526,11 @@ async function dibujarTodosCAD() {
   calcularC = async function (...a) { const o = await _c.apply(this, a); cadAuto(); return o; };
   elegirZapata = function (...a) { const o = _z.apply(this, a); cadAuto(); return o; };
   alCambiarViga = function (...a) { const o = _a.apply(this, a); cadAuto(); return o; };
-  window.addEventListener('hashchange', () => setTimeout(() => { if (['losas', 'escaleras'].includes(vistaActual())) cadAuto(); }, 60));
-  $('#cadVivo').addEventListener('change', (e) => { CAD.vivo = e.target.checked; if (CAD.vivo) enviarCAD(elementoActualCAD(), true); });
-  $('#cadUno').addEventListener('click', () => enviarCAD(elementoActualCAD()));
+  window.addEventListener('hashchange', () => setTimeout(cadAuto, 60));
+  $('#cadVivo').addEventListener('change', (e) => { CAD.vivo = e.target.checked; if (CAD.vivo) enviarCAD(planoActual(), true); });
+  $('#cadUno').addEventListener('click', () => enviarCAD(planoActual()));
   $('#cadTodos').addEventListener('click', dibujarTodosCAD);
-  $('#cadNuevo').addEventListener('click', () => { CAD.nuevo = true; enviarCAD(elementoActualCAD()); });
+  $('#cadNuevo').addEventListener('click', () => { CAD.nuevo = true; enviarCAD(planoActual()); });
   document.addEventListener('change', (e) => { if (CAD.vivo && e.target.closest('#v-losas, #v-escaleras')) cadAuto(); });
 })();
 

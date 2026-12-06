@@ -62,7 +62,9 @@ def _conectar(nuevo=False):
     return app, doc
 
 
-def _capa(doc, nombre, color):
+def _capa(doc, nombre, spec):
+    """spec = color ACI, o [color, tipo de línea, grosor en centésimas de mm]"""
+    color, ltype, lw = (spec + [None, None])[:3] if isinstance(spec, list) else (spec, None, None)
     try:
         capa = doc.Layers.Item(nombre)
     except Exception:  # noqa: BLE001
@@ -71,10 +73,55 @@ def _capa(doc, nombre, color):
         capa.color = int(color)
     except Exception:  # noqa: BLE001
         pass
+    if ltype and ltype.lower() != "continuous":
+        try:
+            doc.Linetypes.Item(ltype)
+        except Exception:  # noqa: BLE001
+            for f in ("acad.lin", "acadiso.lin"):
+                try:
+                    doc.Linetypes.Load(ltype, f)
+                    break
+                except Exception:  # noqa: BLE001
+                    pass
+        try:
+            capa.Linetype = ltype
+        except Exception:  # noqa: BLE001
+            pass
+    if lw:
+        try:
+            capa.Lineweight = int(lw)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+ESTILO = "EST-ROMANS"
+
+
+def _preparar(doc):
+    """estilo de texto romans.shx y escala de líneas para un dibujo en metros a 1/50"""
+    try:
+        try:
+            st = doc.TextStyles.Item(ESTILO)
+        except Exception:  # noqa: BLE001
+            st = doc.TextStyles.Add(ESTILO)
+            st.fontFile = "romans.shx"
+            st.Width = 0.85
+        doc.ActiveTextStyle = st
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        doc.SetVariable("LTSCALE", 0.25)
+        doc.SetVariable("LWDISPLAY", 1)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _texto(ms, e, ox, oy):
     t = ms.AddText(str(e["s"]), _pt(ox + e["p"][0], oy + e["p"][1]), float(e.get("h", 0.05)))
+    try:
+        t.StyleName = ESTILO
+    except Exception:  # noqa: BLE001
+        pass
     al = e.get("al", "l")
     if al in ("c", "r", "m"):
         t.Alignment = {"c": 1, "r": 2, "m": 10}[al]  # acAlignmentCenter / Right / MiddleCenter
@@ -120,6 +167,9 @@ def _entidad(ms, e, ox, oy):
             o.ExtensionLineOffset = h * 0.4
             o.TextGap = h * 0.3
             o.PrimaryUnitsPrecision = 2
+            o.Arrowhead1Type = 4  # acArrowArchTick
+            o.Arrowhead2Type = 4
+            o.TextStyle = ESTILO
             if e.get("txt"):
                 o.TextOverride = str(e["txt"])
         except Exception:  # noqa: BLE001
@@ -129,11 +179,12 @@ def _entidad(ms, e, ox, oy):
 
 
 def dibujar(datos):
-    """datos = {clave, titulo, capas:{nombre: color ACI}, ents:[...], ancho, alto, nuevo}"""
+    """datos = {clave, titulo, capas:{nombre: color | [color, linetype, lineweight]}, ents:[...], ancho, alto, ref, nuevo}"""
     app, doc = _conectar(bool(datos.get("nuevo")))
     ms = doc.ModelSpace
     for n, c in (datos.get("capas") or {}).items():
         _reintentar(_capa, doc, n, c)
+    _preparar(doc)
     clave = str(datos.get("clave") or "")
     g = _ACAD["grupos"].get(clave)
     if g:  # redibujo: borra lo anterior del mismo elemento y usa su mismo lugar
@@ -146,10 +197,12 @@ def dibujar(datos):
     else:
         ox, oy = _ACAD["x"], 0.0
         _ACAD["x"] += float(datos.get("ancho", 10)) + SEP
+    rx, ry = (datos.get("ref") or [0.0, 0.0])[:2]
+    ex, ey = ox - float(rx), oy - float(ry)  # la esquina inferior izquierda del plano va al origen de su lugar
     hs, errores = [], 0
     for e in datos.get("ents") or []:
         try:
-            o = _reintentar(_entidad, ms, e, ox, oy)
+            o = _reintentar(_entidad, ms, e, ex, ey)
             if o is None:
                 continue
             if e.get("L"):
@@ -160,7 +213,7 @@ def dibujar(datos):
     _ACAD["grupos"][clave] = {"h": hs, "o": (ox, oy)}
     try:
         a, h = float(datos.get("ancho", 10)), float(datos.get("alto", 6))
-        _reintentar(app.ZoomWindow, _pt(ox - 1, oy - 1.5), _pt(ox + a + 1, oy + h + 1))
+        _reintentar(app.ZoomWindow, _pt(ox - 1, oy - 1), _pt(ox + a + 1, oy + h + 1))
     except Exception:  # noqa: BLE001
         pass
     return {"ok": True, "dibujo": doc.Name, "entidades": len(hs), "errores": errores, "origen": [ox, oy]}
