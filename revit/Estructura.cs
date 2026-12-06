@@ -233,8 +233,9 @@ namespace EstructuraProRevit
                     XYZ Q(double zz, double off) => new XYZ(M(cx + vx + (alX ? sg * off : 0)), M(cy + vy + (alX ? 0 : sg * off)), M(zz));
                     var cv = new List<Curve>();
                     bool gBase = Math.Abs(z0 - zMinCol) < 0.01, gTope = Math.Abs(z1 - zMaxCol) < 0.01;
-                    if (gBase) cv.Add(Line.CreateBound(Q(z0 + rec, leg), Q(z0 + rec, 0)));
-                    cv.Add(Line.CreateBound(Q(z0 + rec, 0), Q(z1 - rec, 0)));
+                    double prof = N(e, "prof", 0), zb = (gBase && prof > 0) ? z0 - prof + mm / 2000.0 : z0 + rec;   // anclaje hasta la parrilla de la zapata
+                    if (gBase) cv.Add(Line.CreateBound(Q(zb, leg), Q(zb, 0)));
+                    cv.Add(Line.CreateBound(Q(zb, 0), Q(z1 - rec, 0)));
                     if (gTope) cv.Add(Line.CreateBound(Q(z1 - rec, 0), Q(z1 - rec, leg)));
                     try
                     {

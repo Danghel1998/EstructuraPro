@@ -109,6 +109,9 @@ namespace EstructuraProRevit
                 // 1. borrar lo de un envío anterior
                 var viejas = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_StructuralFoundation).WhereElementIsNotElementType()
                     .Where(e => (e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? "").StartsWith("EPRO:")).Select(e => e.Id).ToList();
+                var solViejos = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Floors).WhereElementIsNotElementType()
+                    .Where(e => (e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? "").StartsWith("EPRO:SOLADO")).Select(e => e.Id).ToList();
+                if (solViejos.Count > 0) doc.Delete(solViejos);
                 if (viejas.Count > 0) { doc.Delete(viejas); log.Add($"Reemplazadas {viejas.Count} zapatas del envío anterior."); }
 
                 // 2. familia de zapata rectangular y nivel
@@ -139,6 +142,7 @@ namespace EstructuraProRevit
                         if (bb != null && Math.Abs((bb.Max.X - bb.Min.X) - M(L)) > M(0.01) && Math.Abs((bb.Max.X - bb.Min.X) - M(B)) < M(0.01) && Math.Abs(L - B) > 0.01)
                         { ElementTransformUtils.RotateElement(doc, fi.Id, Line.CreateBound(p, p + XYZ.BasisZ), Math.PI / 2); doc.Regenerate(); }
                         creadas++;
+                        try { Solado(doc, z, nivel, L, B, hz, offTop, key, log); } catch (ex) { log.Add($"Solado {S(z, "lab", key)}: {ex.Message}"); }
                         barras += Parrilla(doc, fi, z, rec, gancho, log);
                     }
                     catch (Exception ex) { log.Add($"{S(z, "lab", key)}: {ex.Message}"); }
@@ -152,6 +156,24 @@ namespace EstructuraProRevit
                 "Cada zapata lleva su tipo (Z-1, Z-2…) y su parrilla inferior; el «Cuadro de zapatas» quedó en Tablas de planificación." +
                 (log.Count > 0 ? "\n\n" + string.Join("\n", log.Take(15)) : ""));
             return Result.Succeeded;
+        }
+
+        // solado (concreto pobre) e=10 cm bajo la zapata, 10 cm de vuelo por lado, con su cara superior en el fondo de la zapata
+        static void Solado(Document doc, JsonElement z, Level nivel, double L, double B, double hz, double offTop, string key, List<string> log)
+        {
+            const string nom = "Solado e=10 cm";
+            var baseTipo = new FilteredElementCollector(doc).OfClass(typeof(FloorType)).Cast<FloorType>().FirstOrDefault(x => !x.IsFoundationSlab);
+            if (baseTipo == null) { log.Add("Solado: no hay ningún tipo de suelo para duplicar."); return; }
+            var tipo = new FilteredElementCollector(doc).OfClass(typeof(FloorType)).Cast<FloorType>().FirstOrDefault(x => x.Name == nom) ?? (FloorType)baseTipo.Duplicate(nom);
+            tipo.SetCompoundStructure(CompoundStructure.CreateSimpleCompoundStructure(new List<CompoundStructureLayer> { new CompoundStructureLayer(M(0.10), MaterialFunctionAssignment.Structure, ElementId.InvalidElementId) }));
+            double cx = D(z, "x") + D(z, "ox"), cy = D(z, "y") + D(z, "oy"), x0 = cx - L / 2 - 0.10, x1 = cx + L / 2 + 0.10, y0 = cy - B / 2 - 0.10, y1 = cy + B / 2 + 0.10;
+            var lazo = new CurveLoop(); double zz = nivel.Elevation;
+            var p = new[] { new XYZ(M(x0), M(y0), zz), new XYZ(M(x1), M(y0), zz), new XYZ(M(x1), M(y1), zz), new XYZ(M(x0), M(y1), zz) };
+            for (int i = 0; i < 4; i++) lazo.Append(Line.CreateBound(p[i], p[(i + 1) % 4]));
+            var fl = Floor.Create(doc, new List<CurveLoop> { lazo }, tipo.Id, nivel.Id);
+            fl.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set("EPRO:SOLADO:" + key);
+            fl.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL)?.Set(0);
+            fl.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM)?.Set(M(offTop - hz));   // cara superior = fondo de zapata
         }
 
         static readonly string[] NomAncho = { "Width", "Anchura", "Ancho", "B" }, NomLargo = { "Length", "Longitud", "Largo", "L" },

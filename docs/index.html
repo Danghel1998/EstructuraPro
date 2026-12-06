@@ -68,7 +68,7 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
   <div class="mn"><button>Archivo</button><div class="mnl"><label for="fxls">Cargar Excel de ETABS…</label><button data-act="demo">Modelo de ejemplo</button><hr><button data-act="memoria">Memoria de cálculo</button></div></div>
   <div class="mn"><button>ETABS</button><div class="mnl"><button data-act="live">Leer de ETABS en vivo</button><button data-act="par">Asignar casos de carga</button></div></div>
   <div class="mn"><button>AutoCAD</button><div class="mnl"><button data-act="cad1">Dibujar elemento actual</button><button data-act="cadall">Dibujar todos (vigas del piso / zapatas)</button><button data-act="cadnew">Dibujar en un dibujo nuevo</button><hr><button data-act="cadvivo">Activar o quitar dibujo en vivo</button></div></div>
-  <div class="mn"><button>Ver</button><div class="mnl"><button data-act="m3d">Vista 3D al costado</button></div></div>
+  <div class="mn"><button>Ver</button><div class="mnl"><button data-act="m3d">Vista 3D al costado</button><button data-act="noche" id="bNoche">Modo noche</button></div></div>
   <span class="sp"></span><span class="mtit">EstructuraPro · Diseño E.060 desde ETABS</span>
 </div>
 <aside id="izq"><div id="izqGrip" title="Arrastra para cambiar el ancho · doble clic para ocultar o mostrar"></div>
@@ -255,6 +255,17 @@ ul.notas{margin:12px 0 0;padding-left:16px;font-size:12.5px;color:var(--ink)}ul.
 #consola .w{color:#f3c56b}#consola .t{color:#6b7280}
 body.pz #izq,body.pv #izq{display:none}
 @media print{body{display:block!important;height:auto;overflow:visible}#menubar,#izq,#mdl,#consola,#barra{display:none!important}#centro{display:block;overflow:visible}#centro main{overflow:visible}}
+/* modo noche */
+body.noche{color-scheme:dark;--bg:#1b1e23;--card:#242830;--ink:#e8eaed;--mute:#9aa2ab;--line:#3a4048;--acc:#ff6b52;--ok:#4cc487;--bad:#ff6a5e;--warn:#e6aa4b;--conc:#2a2d31;--sel:#7fb0ff}
+body.noche .btn{background:#2b313b;border-color:#4b5563;color:var(--ink)}body.noche .btn:hover{background:#34404f;border-color:#7fb0ff}body.noche .btn.pri{background:#2b313b;border-color:#7fb0ff}
+body.noche #menubar{background:#20242b;border-bottom-color:#333a43}body.noche .mn>button:hover,body.noche .mn.on>button,body.noche .mnl>*:hover{background:#34404f}
+body.noche .mnl{background:#242830;border-color:#4b5563}body.noche .mnl hr{border-top-color:#3a4048}
+body.noche .nb button{background:#2b313b;color:var(--ink)}body.noche .nb button.on{background:var(--bg)}
+body.noche input,body.noche select{border-color:#4b5563;background:var(--card);color:var(--ink)}
+body.noche #nav a::before{background:#242830;border-color:#9aa2ab}body.noche #nav a.on::before{background:radial-gradient(circle,#e8eaed 0 3px,#242830 3.5px)}
+body.noche #bModelo.on{background:#27415c}
+body.noche .card,body.noche .drop{background:var(--card)}
+body.noche img.dib,body.noche svg.dib{filter:invert(.9) hue-rotate(180deg)}
 </style>
 
 <script src="vendor/xlsx.full.min.js"></script>
@@ -4293,7 +4304,7 @@ document.addEventListener('click', (e) => {
   const it = e.target.closest('.mnl > *'); if (!it) return;
   $$('.mn').forEach((m) => m.classList.remove('on'));
   const a = it.dataset.act;
-  if (a === 'demo') $('#bDemo').click(); else if (a === 'live') $('#bLive').click(); else if (a === 'm3d') $('#bModelo').click();
+  if (a === 'demo') $('#bDemo').click(); else if (a === 'live') $('#bLive').click(); else if (a === 'm3d') $('#bModelo').click(); else if (a === 'noche') modoNoche(!document.body.classList.contains('noche'));
   else if (a === 'memoria') location.hash = 'memoria'; else if (a === 'par') izqTab('par');
   else if (a === 'cad1') $('#cadUno').click(); else if (a === 'cadall') $('#cadTodos').click(); else if (a === 'cadnew') $('#cadNuevo').click(); else if (a === 'cadvivo') { const c = $('#cadVivo'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
 });
@@ -4336,6 +4347,14 @@ document.addEventListener('click', (e) => {
   });
   g.addEventListener('dblclick', () => fija(document.body.classList.contains('izq0') ? ult : 0));
 })();
+
+function modoNoche(on, guardar = true) {
+  document.body.classList.toggle('noche', on);
+  const b = document.getElementById('bNoche'); if (b) b.textContent = on ? '☀ Modo día' : '☾ Modo noche';
+  if (guardar) try { localStorage.setItem('epro_noche', on ? '1' : '0'); } catch (e) {}
+  try { if (typeof pintarModelo === 'function') { pintarModelo(); if (typeof pintarAcero === 'function') pintarAcero(); } } catch (e) {}
+}
+try { modoNoche(localStorage.getItem('epro_noche') === '1' || (localStorage.getItem('epro_noche') === null && matchMedia('(prefers-color-scheme: dark)').matches && false), false); } catch (e) {}
 
 // ===================== Zapatas: motor ZapatasPro integrado =====================
 const ZP = { mod: null, err: null, ctl: null, view: 'plan', panel: 'res', cur: null, t: null };
@@ -5043,7 +5062,7 @@ function construirModelo() {
       const P = el.P.map((p) => V3(p)), g = new THREE.BufferGeometry(), v = [];
       for (let i = 1; i < P.length - 1; i++) v.push(...P[0].toArray(), ...P[i].toArray(), ...P[i + 1].toArray());
       g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); m = new THREE.Mesh(g);
-    } else if (el.t === 'zap') { const z = el.z, hz = z.hz || 0.6, p = { x: el.a.x + (z.ox || 0), y: el.a.y + (z.oy || 0), z: el.a.z - 0.05 - hz / 2 }; m = new THREE.Mesh(new THREE.BoxGeometry(z.L, hz, z.B)); m.position.copy(V3(p)); }
+    } else if (el.t === 'zap') { const z = el.z, hz = z.hz || 0.6, p = { x: el.a.x + (z.ox || 0), y: el.a.y + (z.oy || 0), z: el.a.z - hz / 2 }; m = new THREE.Mesh(new THREE.BoxGeometry(z.L, hz, z.B)); m.position.copy(V3(p)); }
     } catch (e) { console.warn('elemento omitido', el, e); continue; }
     if (!m) continue;
     if (el.t !== 'los') m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), MD.matBorde || (MD.matBorde = new THREE.LineBasicMaterial({ color: 0x0b2a18, transparent: true, opacity: 0.45 }))));
@@ -5112,7 +5131,8 @@ function geoAcero() {
     for (const v of c.barras || []) {
       const o = O(c.key, 'col', c.story, v.dbmm), leg = 12 * v.dbmm / 1000, alX = Math.abs(v.dx) >= Math.abs(v.dy), sg = alX ? (v.dx > 0 ? -1 : 1) : (v.dy > 0 ? -1 : 1);
       const Q = (z, off) => [c.x + v.dx + (alX ? sg * off : 0), c.y + v.dy + (alX ? 0 : sg * off), z], pts = [], gb = Math.abs(c.z0 - zMin) < 0.01, gt = Math.abs(c.z1 - zMax) < 0.01;
-      if (gb) pts.push(Q(c.z0 + c.rec, leg)); pts.push(Q(c.z0 + c.rec, 0), Q(c.z1 - c.rec, 0)); if (gt) pts.push(Q(c.z1 - c.rec, leg));
+      const zb = gb && c.prof ? c.z0 - c.prof + v.dbmm / 2000 : c.z0 + c.rec;
+      if (gb) pts.push(Q(zb, leg)); pts.push(Q(zb, 0), Q(c.z1 - c.rec, 0)); if (gt) pts.push(Q(c.z1 - c.rec, leg));
       barra(o, pts, gb, gt);
     }
     const E = O(c.key, 'col', c.story, c.dbeMm);
@@ -5143,7 +5163,7 @@ function geoAcero() {
     for (const s of v.estribos || []) estribo(E, lz.map(([u, w]) => P(sa + s, u, zc + w)));
   }
   for (const z of revitZapatas()?.zapatas || []) {
-    const cx = z.x + (z.ox || 0), cy = z.y + (z.oy || 0), top = (S.R.zapatas.find((q) => q.key === z.key)?.p.z ?? 0) - 0.05, zz = top - z.hz + 0.075 + z.dbmm / 2000;
+    const cx = z.x + (z.ox || 0), cy = z.y + (z.oy || 0), top = (S.R.zapatas.find((q) => q.key === z.key)?.p.z ?? 0), zz = top - z.hz + 0.075 + z.dbmm / 2000;
     const o = O(z.key, 'zap', 'Base', z.dbmm), hk = 0.15, rc = 0.075;
     const nL = Math.max(2, Math.floor((z.B - 2 * rc) / (z.sL / 100)) + 1), nB = Math.max(2, Math.floor((z.L - 2 * rc) / (z.sB / 100)) + 1);
     for (let i = 0; i < nL; i++) { const y = cy - z.B / 2 + rc + (z.B - 2 * rc) * i / (nL - 1); barra(o, [[cx - z.L / 2 + rc, y, zz + hk], [cx - z.L / 2 + rc, y, zz], [cx + z.L / 2 - rc, y, zz], [cx + z.L / 2 - rc, y, zz + hk]].map((q) => q), true, true); }
@@ -5691,14 +5711,16 @@ function revitColumnas() {
   const G = S.geo, tipos = [], r3 = (v) => Math.round(v * 1000) / 1000;
   for (const r of L) { const d = datosColumna(r), firma = `${d.b}x${d.h}|${d.acero}|${d.est}`; let t = tipos.find((q) => q.firma === firma); if (!t) { t = { firma, a: d.b * d.h }; tipos.push(t); } r._t = t; }
   tipos.sort((p, q) => q.a - p.a).forEach((t, i) => { t.nom = `C-${i + 1}`; });
-  const out = [];
+  const out = [], zBase = Math.min(...L.map((q) => { const cc = G.C[q.un]; return Math.min(G.P[cc.i].z, G.P[cc.j].z); }));
   for (const r of L) {
     const c = G.C[r.un], a = G.P[c.i], b = G.P[c.j]; if (!a || !b) continue;
     const d = datosColumna(r), es = (r.res && r.res.estribos) || {}, dbe = d.dbe || 0.95;
     let bars = []; try { bars = CPRO.obtenerListaVarillas(d.inp); } catch (e) {}
     const stW = d.b - 8, stH = d.h - 8, rec = S.cfg.rec || 4;
     const barras = bars.map((v) => { const off = dbe + v.db / 2, X = rec + off + (stW > 0 ? v.x * (stW - 2 * off) / stW : 0), Y = rec + off + (stH > 0 ? v.y * (stH - 2 * off) / stH : 0); return { dx: r3((X - d.b / 2) / 100), dy: r3((d.h / 2 - Y) / 100), dbmm: +(v.db * 10).toFixed(1) }; });
-    out.push({ key: r.key, lab: r.lab, story: r.story, tipo: r._t.nom, x: r3(a.x), y: r3(a.y), z0: r3(Math.min(a.z, b.z)), z1: r3(Math.max(a.z, b.z)), b: r3(d.b / 100), h: r3(d.h / 100), rec: rec / 100, dbeMm: +(dbe * 10).toFixed(1), dbe: idBarra(dbe), lo: es.lo_m || 0, so: es.so_cm || 10, sf: es.s_fuera_cm || 20, barras });
+    const zmin0 = Math.min(a.z, b.z), zap = S.R.zapatas.find((q) => q.p && q.L && Math.hypot(q.p.x - a.x, q.p.y - a.y) < 0.35), bz = zap && (BARS[zap.db] || BARS['5/8']);
+    const prof = zap && zmin0 <= zBase + 0.01 ? r3(Math.max((zap.c?.h || 0.6) - 0.075 - 2 * bz.d / 100, 0.2)) : 0;
+    out.push({ key: r.key, lab: r.lab, story: r.story, prof, tipo: r._t.nom, x: r3(a.x), y: r3(a.y), z0: r3(Math.min(a.z, b.z)), z1: r3(Math.max(a.z, b.z)), b: r3(d.b / 100), h: r3(d.h / 100), rec: rec / 100, dbeMm: +(dbe * 10).toFixed(1), dbe: idBarra(dbe), lo: es.lo_m || 0, so: es.so_cm || 10, sf: es.s_fuera_cm || 20, barras });
   }
   return { archivo: 'columnas.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm', fc: S.cfg.fc, fy: S.cfg.fy, columnas: out };
 }
