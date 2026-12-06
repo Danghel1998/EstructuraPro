@@ -198,7 +198,7 @@ namespace EstructuraProRevit
             {
                 try
                 {
-                    var rb = Rebar.CreateFromCurves(doc, RebarStyle.Standard, bt, null, null, fi, normal, cs, RebarHookOrientation.Left, RebarHookOrientation.Left, true, true);
+                    var rb = Rebar.CreateFromCurves(doc, RebarStyle.Standard, bt, fi, normal, cs, new BarTerminationsData(doc), true, true);
                     if (rb == null) { log.Add($"{S(z, "lab")}: no se pudo crear el acero {que}."); return; }
                     if (s > 0 && largoArreglo > M(s)) rb.GetShapeDrivenAccessor().SetLayoutAsMaximumSpacing(M(s), largoArreglo, true, true, true);
                     rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set($"EPRO:{S(z, "key")}:{que}");
