@@ -6,6 +6,7 @@ Requisito para leer en vivo: ETABS abierto con el análisis corrido.
 import os
 import socket
 import sys
+import tempfile
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -27,12 +28,16 @@ def puerto():
 
 
 def main():
-    srv = ep.HTTPServer(("127.0.0.1", puerto()), ep.Manejador)
+    p = puerto()
+    srv = ep.HTTPServer(("127.0.0.1", p), ep.Manejador)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.create_window("EstructuraPro · Diseño E.060 desde ETABS", url, width=1440, height=920, min_size=(1024, 680))
-    webview.start(private_mode=False)
+    if p:
+        webview.start(private_mode=False)
+    else:  # segunda ventana: perfil propio, si no WebView2 queda en blanco por el perfil bloqueado
+        webview.start(private_mode=False, storage_path=tempfile.mkdtemp(prefix="EstructuraPro_"))
     srv.shutdown()
 
 
