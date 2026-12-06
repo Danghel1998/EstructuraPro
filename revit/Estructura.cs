@@ -89,6 +89,7 @@ namespace EstructuraProRevit
             }
             TaskDialog.Show("EstructuraPro", $"Listo: {creados} {(columnas ? "columnas" : vc ? "vigas de cimentación" : "vigas")} y {conjuntos} conjuntos de acero.\n" +
                 (columnas ? "Después pulsa «Vigas (último envío)»." : "") + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
+            VistaAceros.Preparar(uidoc, false);
             return Result.Succeeded;
         }
 
@@ -450,6 +451,54 @@ namespace EstructuraProRevit
                           : Malla(doc, fl, bt, false, y0 + rec, y1 - rec, x0, x1, zz, sep, 1, 0, "EPRO:LOSA:" + st + ":temp", log);
             }
             return n;
+        }
+    }
+
+    [Transaction(TransactionMode.Manual)]
+    public class CmdVistaAceros : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => VistaAceros.Preparar(data.Application.ActiveUIDocument, true);
+    }
+
+    // Vista 3D «3D-Aceros»: hormigón translúcido, acero macizo y visible aunque quede dentro del elemento
+    static class VistaAceros
+    {
+        public static Result Preparar(UIDocument uidoc, bool avisar)
+        {
+            var doc = uidoc.Document; View3D v = null;
+            try
+            {
+                using (var t = new Transaction(doc, "EstructuraPro · vista 3D-Aceros"))
+                {
+                    t.Start();
+                    var fo = t.GetFailureHandlingOptions(); fo.SetFailuresPreprocessor(new SinAvisos()); t.SetFailureHandlingOptions(fo);
+                    v = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>().FirstOrDefault(x => !x.IsTemplate && x.Name == "3D-Aceros");
+                    if (v == null)
+                    {
+                        var vft = new FilteredElementCollector(doc).OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>().First(x => x.ViewFamily == ViewFamily.ThreeDimensional);
+                        v = View3D.CreateIsometric(doc, vft.Id); v.Name = "3D-Aceros";
+                    }
+                    try { v.DetailLevel = ViewDetailLevel.Fine; } catch { }
+                    try { v.DisplayStyle = DisplayStyle.Shading; } catch { }
+                    var solido = new FilteredElementCollector(doc).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().FirstOrDefault(f => f.GetFillPattern().IsSolidFill);
+                    var gris = new OverrideGraphicSettings(); gris.SetSurfaceTransparency(80); gris.SetProjectionLineColor(new Color(150, 150, 150));
+                    foreach (var c in new[] { BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_StructuralFoundation, BuiltInCategory.OST_Floors })
+                        try { v.SetCategoryOverrides(new ElementId(c), gris); } catch { }
+                    var verde = new OverrideGraphicSettings(); verde.SetProjectionLineColor(new Color(40, 140, 140));
+                    if (solido != null) { verde.SetSurfaceForegroundPatternId(solido.Id); verde.SetSurfaceForegroundPatternColor(new Color(60, 150, 150)); }
+                    try { v.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Rebar), verde); v.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Rebar), false); } catch { }
+                    foreach (var rb in new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Structure.Rebar)).Cast<Autodesk.Revit.DB.Structure.Rebar>())
+                    {
+                        try { rb.SetUnobscuredInView(v, true); } catch { }
+                        try { rb.SetSolidInView(v, true); } catch { }
+                    }
+                    t.Commit();
+                }
+                uidoc.ActiveView = v;
+                if (avisar) TaskDialog.Show("EstructuraPro", "Vista «3D-Aceros» lista: hormigón translúcido y acero macizo.");
+                return Result.Succeeded;
+            }
+            catch (Exception ex) { if (avisar) TaskDialog.Show("EstructuraPro", "No se pudo preparar la vista 3D-Aceros:\n" + ex.Message); return Result.Failed; }
         }
     }
 }
