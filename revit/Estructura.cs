@@ -406,30 +406,43 @@ namespace EstructuraProRevit
                 foreach (var e in lista.EnumerateArray())
                 {
                     string st = e.TryGetProperty("story", out var sv) ? sv.GetString() : "";
-                    try
+                    double h = N(e, "h", 0.20), z = N(e, "z"), ins = N(e, "bViga", 0.25) / 2;
+                    bool al = e.TryGetProperty("aligerada", out var av) && av.GetBoolean();
+                    // paños entre vigas (menos los vacíos); si el envío no los trae se usa el rectángulo completo del piso
+                    var rects = new List<(double x0, double x1, double y0, double y1, bool[] cont, string n)>();
+                    if (e.TryGetProperty("panos", out var pn) && pn.ValueKind == JsonValueKind.Array && pn.GetArrayLength() > 0)
+                        foreach (var q in pn.EnumerateArray())
+                        {
+                            bool B(string k) => q.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+                            rects.Add((N(q, "x0") + ins, N(q, "x1") - ins, N(q, "y0") + ins, N(q, "y1") - ins, new[] { B("cx0"), B("cx1"), B("cy0"), B("cy1") }, q.TryGetProperty("n", out var nv) ? nv.GetString() : ""));
+                        }
+                    else rects.Add((N(e, "x0"), N(e, "x1"), N(e, "y0"), N(e, "y1"), new[] { false, false, false, false }, ""));
+                    foreach (var (x0, x1, y0, y1, cont, pnom) in rects)
                     {
-                        double h = N(e, "h", 0.20), z = N(e, "z"), x0 = N(e, "x0"), x1 = N(e, "x1"), y0 = N(e, "y0"), y1 = N(e, "y1");
-                        bool al = e.TryGetProperty("aligerada", out var av) && av.GetBoolean();
-                        double hf = al ? 0.05 : h; string nom = al ? "Losa aligerada tope 5 cm" : $"Losa maciza h={h * 100:0}";
-                        var tipo = new FilteredElementCollector(doc).OfClass(typeof(FloorType)).Cast<FloorType>().FirstOrDefault(x => x.Name == nom) ?? (FloorType)baseTipo.Duplicate(nom);
-                        var cs = CompoundStructure.CreateSimpleCompoundStructure(new List<CompoundStructureLayer> { new CompoundStructureLayer(M(hf), MaterialFunctionAssignment.Structure, ElementId.InvalidElementId) });
-                        tipo.SetCompoundStructure(cs);
-                        var lvl = Nivel(doc, z);
-                        var lazo = new CurveLoop();
-                        var p = new[] { new XYZ(M(x0), M(y0), M(z)), new XYZ(M(x1), M(y0), M(z)), new XYZ(M(x1), M(y1), M(z)), new XYZ(M(x0), M(y1), M(z)) };
-                        for (int i = 0; i < 4; i++) lazo.Append(Line.CreateBound(p[i], p[(i + 1) % 4]));
-                        var fl = Floor.Create(doc, new List<CurveLoop> { lazo }, tipo.Id, lvl.Id);
-                        fl.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set("EPRO:LOSA:" + st);
-                        fl.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL)?.Set(1);
-                        fl.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM)?.Set(0.0);
-                        doc.Regenerate(); pisos++;
-                        barras += al ? Aligerada(doc, fl, e, x0, x1, y0, y1, z, h, lvl, log, st) : Acero(doc, fl, e, x0, x1, y0, y1, z, h, log, st);
+                        if (x1 - x0 < 0.5 || y1 - y0 < 0.5) continue;
+                        try
+                        {
+                            double hf = al ? 0.05 : h; string nom = al ? "Losa aligerada tope 5 cm" : $"Losa maciza h={h * 100:0}";
+                            var tipo = new FilteredElementCollector(doc).OfClass(typeof(FloorType)).Cast<FloorType>().FirstOrDefault(x => x.Name == nom) ?? (FloorType)baseTipo.Duplicate(nom);
+                            var cs = CompoundStructure.CreateSimpleCompoundStructure(new List<CompoundStructureLayer> { new CompoundStructureLayer(M(hf), MaterialFunctionAssignment.Structure, ElementId.InvalidElementId) });
+                            tipo.SetCompoundStructure(cs);
+                            var lvl = Nivel(doc, z);
+                            var lazo = new CurveLoop();
+                            var p = new[] { new XYZ(M(x0), M(y0), M(z)), new XYZ(M(x1), M(y0), M(z)), new XYZ(M(x1), M(y1), M(z)), new XYZ(M(x0), M(y1), M(z)) };
+                            for (int i = 0; i < 4; i++) lazo.Append(Line.CreateBound(p[i], p[(i + 1) % 4]));
+                            var fl = Floor.Create(doc, new List<CurveLoop> { lazo }, tipo.Id, lvl.Id);
+                            fl.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set("EPRO:LOSA:" + st);
+                            fl.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL)?.Set(1);
+                            fl.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM)?.Set(0.0);
+                            doc.Regenerate(); pisos++; Cont = cont;
+                            barras += al ? Aligerada(doc, fl, e, x0, x1, y0, y1, z, h, lvl, log, st) : Acero(doc, fl, e, x0, x1, y0, y1, z, h, log, st);
+                        }
+                        catch (Exception ex) { log.Add($"{st} {pnom}: {ex.Message}"); }
                     }
-                    catch (Exception ex) { log.Add($"{st}: {ex.Message}"); }
                 }
                 t.Commit();
             }
-            Msg.Aviso($"Listo: {pisos} losas y {barras} conjuntos de acero.\nAligerada = tope de 5 cm + viguetas de 10 cm cada 40 cm + ladrillos de 30x30. Las viguetas van en la dirección más corta; el acero negativo de apoyos no se modela." + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
+            Msg.Aviso($"Listo: {pisos} losas y {barras} conjuntos de acero.\nAligerada = tope de 5 cm + viguetas de 10 cm cada 40 cm + ladrillos de 30x30. Cada paño entre vigas lleva su propia losa; las viguetas van en la dirección más corta y el acero negativo en apoyos es ln/3 (paño continuo) o ln/4 (borde)." + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
             return Result.Succeeded;
         }
 
@@ -460,6 +473,7 @@ namespace EstructuraProRevit
             return n;
         }
 
+        static bool[] Cont = { false, false, false, false };
         static int Aligerada(Document doc, Floor fl, JsonElement e, double x0, double x1, double y0, double y1, double z, double h, Level lvl, List<string> log, string st)
         {
             int n = 0; bool dirY = e.TryGetProperty("dir", out var dv) && dv.GetString() == "y";
@@ -494,6 +508,23 @@ namespace EstructuraProRevit
                             var rb = Rebar.CreateFromCurves(doc, RebarStyle.Standard, bt, fi, norm, new List<Curve> { Line.CreateBound(Pt(a0 + 0.03, c + off, zb), Pt(a1 - 0.03, c + off, zb)) }, new BarTerminationsData(doc), true, true);
                             rb?.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":acero"); n++;
                         }
+                    // acero negativo sobre los apoyos: ln/3 donde el paño continúa, ln/4 en el borde (como en las plantillas de obra)
+                    if (bt != null)
+                    {
+                        double lnp = a1 - a0, zt = z - 0.025;
+                        for (int ext = 0; ext < 2; ext++)
+                        {
+                            bool cn = dirY ? Cont[2 + ext] : Cont[ext];
+                            double L = Math.Round(cn ? lnp / 3 : lnp / 4, 2);
+                            double s0 = ext == 0 ? a0 : a1 - L, s1 = ext == 0 ? a0 + L : a1;
+                            try
+                            {
+                                var rn = Rebar.CreateFromCurves(doc, RebarStyle.Standard, bt, fl, dirY ? XYZ.BasisX : XYZ.BasisY, new List<Curve> { Line.CreateBound(Pt(s0, c, zt), Pt(s1, c, zt)) }, new BarTerminationsData(doc), true, true);
+                                rn?.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":negativo"); n++;
+                            }
+                            catch (Exception exn) { log.Add("negativo: " + exn.Message); break; }
+                        }
+                    }
                 }
                 catch (Exception ex) { log.Add("vigueta: " + ex.Message); break; }
             }

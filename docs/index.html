@@ -90,6 +90,7 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
       <button class="btn wide" id="rvtCol">Enviar columnas a Revit</button>
       <button class="btn wide" id="rvtVig">Enviar vigas a Revit</button>
       <button class="btn wide" id="rvtVC">Enviar vigas de cimentación a Revit</button>
+      <label class="mute" style="font-size:12px;display:block;margin:2px 0">Paños vacíos de la losa (ej. P3, P7): <input id="rvtVac" placeholder="escalera, ducto, vacío…" style="margin-top:2px"></label>
       <button class="btn wide" id="rvtLos">Enviar losas a Revit</button>
       <div class="mute" style="font-size:11.5px;margin-top:4px">Luego, en Revit: pestaña <b>EstructuraPro</b> → <b>Zapatas</b>, <b>Columnas</b> o <b>Vigas (último envío)</b>.</div></div>
     <ul class="notas">
@@ -5767,8 +5768,27 @@ function revitLosas() {
   let inf = null;
   if (r.al) inf = pos.a ? { n: pos.a.n, dbmm: pos.a.dbmm, sep: 0.40 } : null;
   else { const m = /Ø\s*([\d\/\-]+)"?\s*@\s*([\d.]+)/.exec(pos.txt); if (m && BARS[m[1]]) inf = { n: 1, dbmm: +(BARS[m[1]].d * 10).toFixed(1), sep: +m[2] }; }
+  // paños: celdas entre las líneas de vigas de cada piso (se omiten las que no tienen viga al menos en 3 lados) menos los marcados como vacío
+  const vacios = new Set((($('#rvtVac') && $('#rvtVac').value) || '').split(/[\s,;]+/).map((t) => t.toUpperCase()).filter(Boolean));
+  const unicos = (a) => { const o = []; for (const v of a.sort((p, q) => p - q)) if (!o.length || v - o[o.length - 1] > 0.05) o.push(v); return o; };
+  const panosDe = (st) => {
+    const vs = Object.values(G.V || {}).filter((v) => v.st === st).map((v) => [G.P[v.i], G.P[v.j]]).filter(([a, b]) => a && b);
+    const H = vs.filter(([a, b]) => Math.abs(a.y - b.y) < 0.05), Vt = vs.filter(([a, b]) => Math.abs(a.x - b.x) < 0.05);
+    const X = unicos(Vt.map(([a]) => a.x)), Y = unicos(H.map(([a]) => a.y)), tol = 0.06;
+    const cubreH = (y, xm) => H.some(([a, b]) => Math.abs(a.y - y) < tol && Math.min(a.x, b.x) - tol <= xm && xm <= Math.max(a.x, b.x) + tol);
+    const cubreV = (x, ym) => Vt.some(([a, b]) => Math.abs(a.x - x) < tol && Math.min(a.y, b.y) - tol <= ym && ym <= Math.max(a.y, b.y) + tol);
+    const cel = []; let k = 0;
+    for (let j = 0; j + 1 < Y.length; j++) for (let i = 0; i + 1 < X.length; i++) {
+      const xm = (X[i] + X[i + 1]) / 2, ym = (Y[j] + Y[j + 1]) / 2, lados = [cubreH(Y[j], xm), cubreH(Y[j + 1], xm), cubreV(X[i], ym), cubreV(X[i + 1], ym)];
+      if (lados.filter(Boolean).length < 3) continue; k++;
+      cel.push({ n: 'P' + k, i, j, x0: X[i], x1: X[i + 1], y0: Y[j], y1: Y[j + 1] });
+    }
+    const hay = (i, j) => cel.some((c) => c.i === i && c.j === j && !vacios.has(c.n));
+    return cel.filter((c) => !vacios.has(c.n)).map((c) => ({ n: c.n, x0: r3(c.x0), x1: r3(c.x1), y0: r3(c.y0), y1: r3(c.y1), cx0: hay(c.i - 1, c.j), cx1: hay(c.i + 1, c.j), cy0: hay(c.i, c.j - 1), cy1: hay(c.i, c.j + 1) }));
+  };
+  const bViga = (() => { const v = (S.R.vigas || []).find((q) => q.D && q.D.b); return v ? v.D.b / 100 : 0.25; })();
   const out = Object.entries(pisos).filter(([, p]) => p.x1 > p.x0 && p.y1 > p.y0).map(([st, p]) => ({
-    story: st, z: r3(p.z), x0: r3(p.x0), x1: r3(p.x1), y0: r3(p.y0), y1: r3(p.y1), h: r.h, aligerada: !!r.al,
+    story: st, z: r3(p.z), x0: r3(p.x0), x1: r3(p.x1), y0: r3(p.y0), y1: r3(p.y1), h: r.h, aligerada: !!r.al, bViga: r3(bViga), panos: panosDe(st),
     dir: (p.x1 - p.x0) <= (p.y1 - p.y0) ? 'x' : 'y', inf, temp: r.al ? { dbmm: 6.4, sep: 0.25 } : null }));
   return out.length ? { archivo: 'losas.json', origen: 'EstructuraPro', proyecto: S.fuente, fecha: new Date().toISOString(), unidades: 'm', losas: out } : null;
 }
