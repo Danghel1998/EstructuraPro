@@ -5035,6 +5035,27 @@ function cargarThree() {
 
 // ---- geometría extra: muros y losas (tablas de áreas) ----
 function tablaN(...kws) { const n = Object.keys(S.T).find((x) => kws.every((k) => x.toLowerCase().includes(k))); return n ? S.T[n] : null; }
+// ETABS exporta solo 4 vértices por área en «Floor Object Connectivity»: si el área o el perímetro declarados no cuadran con
+// el contorno, se buscan entre los puntos del mismo nivel los vértices que faltan (hasta 2) que lo hagan coincidir.
+function completarContorno(ids, area, per) {
+  try {
+    const G = S.geo, P = ids.map((i) => G.P[i]); if (ids.length < 3 || P.some((q) => !q) || !(area > 0)) return ids;
+    const ar = (Q) => { let a = 0; for (let i = 0; i < Q.length; i++) { const p = Q[i], q = Q[(i + 1) % Q.length]; a += p.x * q.y - q.x * p.y; } return Math.abs(a) / 2; };
+    const pe = (Q) => { let a = 0; for (let i = 0; i < Q.length; i++) { const p = Q[i], q = Q[(i + 1) % Q.length]; a += Math.hypot(p.x - q.x, p.y - q.y); } return a; };
+    const err = (Q) => Math.abs(ar(Q) - area) / area + (per > 0 ? Math.abs(pe(Q) - per) / per : 0);
+    if (Math.abs(ar(P) - area) <= 0.02 * area + 0.02 && (!(per > 0) || Math.abs(pe(P) - per) <= 0.03 * per)) return ids;
+    const cr = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    const cruza = (a, b, c, d) => cr(a, b, c) * cr(a, b, d) < -1e-9 && cr(c, d, a) * cr(c, d, b) < -1e-9;
+    const simple = (Q) => { for (let i = 0; i < Q.length; i++) for (let j = i + 2; j < Q.length; j++) { if (i === 0 && j === Q.length - 1) continue; if (cruza(Q[i], Q[(i + 1) % Q.length], Q[j], Q[(j + 1) % Q.length])) return false; } return true; };
+    const z0 = P[0].z, cand = Object.entries(G.P).filter(([k, q]) => q && Math.abs(q.z - z0) < 0.02 && !ids.includes(k) && !ids.some((i) => Math.hypot(G.P[i].x - q.x, G.P[i].y - q.y) < 0.01)).slice(0, 120);
+    let mejor = null;
+    const prueba = (lista) => { const Q = lista.map((i) => G.P[i]); if (!simple(Q)) return; const e = err(Q); if (!mejor || e < mejor.e) mejor = { e, lista }; };
+    for (const [k] of cand) for (let i = 0; i < ids.length; i++) { const l = ids.slice(); l.splice(i + 1, 0, k); prueba(l); }
+    if (mejor && mejor.e < 0.02) return mejor.lista;
+    if (cand.length <= 60) for (const [k] of cand) for (let i = 0; i < ids.length; i++) { const l = ids.slice(); l.splice(i + 1, 0, k); for (const [k2] of cand) { if (k2 === k) continue; for (let j = 0; j < l.length; j++) { const l2 = l.slice(); l2.splice(j + 1, 0, k2); prueba(l2); } } }
+    return mejor && mejor.e < 0.02 ? mejor.lista : ids;
+  } catch (e) { console.error(e); return ids; }
+}
 function areasModelo() {
   const pts = (r) => { const o = []; for (let i = 1; i <= 64; i++) { const p = gv(r, 'uniquept' + i, 'pt' + i, 'point' + i); if (p === undefined || p === null || p === '') { if (i > 4) break; continue; } o.push(String(p)); } return o; };
   const pier = {}; for (const r of tablaN('area assignments', 'pier') || []) { const u = String(gv(r, 'uniquename') ?? ''); const p = String(gv(r, 'piername', 'pier', 'label') ?? ''); if (u && p && !/none/i.test(p)) pier[u] = p; }
@@ -5042,7 +5063,7 @@ function areasModelo() {
   const asg = {}; for (const r of tablaN('area assignments', 'section') || []) { const u = String(gv(r, 'uniquename') ?? ''), s = String(gv(r, 'section', 'sectionproperty', 'property') ?? ''); if (u && s) asg[u] = s; }
   const W = [], F = [];
   for (const r of tablaN('wall object connectivity') || tablaN('wall connectivity') || []) { const u = String(gv(r, 'uniquename') ?? ''); W.push({ un: u, st: String(r.story ?? ''), lab: String(gv(r, 'wallbay', 'label', 'wall') ?? u), p: pts(r), pier: pier[u] || '', sec: asg[u] || '', t: esp[asg[u]] || 0 }); }
-  for (const r of tablaN('floor object connectivity') || tablaN('floor connectivity') || []) { const u = String(gv(r, 'uniquename') ?? ''); F.push({ un: u, st: String(r.story ?? ''), lab: String(gv(r, 'floorbay', 'label', 'floor') ?? u), p: pts(r), sec: asg[u] || '' }); }
+  for (const r of tablaN('floor object connectivity') || tablaN('floor connectivity') || []) { const u = String(gv(r, 'uniquename') ?? ''); F.push({ un: u, st: String(r.story ?? ''), lab: String(gv(r, 'floorbay', 'label', 'floor') ?? u), p: completarContorno(pts(r), num(gv(r, 'area')), num(gv(r, 'perimeter'))), sec: asg[u] || '' }); }
   return { W, F };
 }
 
