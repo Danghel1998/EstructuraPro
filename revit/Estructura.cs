@@ -76,7 +76,7 @@ namespace EstructuraProRevit
                 t.Commit();
             }
             TaskDialog.Show("EstructuraPro", $"Listo: {creados} {(columnas ? "columnas" : "vigas")} y {conjuntos} conjuntos de acero.\n" +
-                (columnas ? "Después pulsa «Vigas (último envío)»." : "") + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Take(15)) : ""));
+                (columnas ? "Después pulsa «Vigas (último envío)»." : "") + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
             return Result.Succeeded;
         }
 
@@ -274,12 +274,20 @@ namespace EstructuraProRevit
                 if (gancho0 != 0) c.Add(Line.CreateBound(P(s0, t, zz + gancho0 * leg), a0));
                 c.Add(Line.CreateBound(a0, a1));
                 if (gancho1 != 0) c.Add(Line.CreateBound(a1, P(s1, t, zz + gancho1 * leg)));
+                string errG = null;
                 try
                 {
                     var rb = Barra(doc, fi, Tipo(mm), c, nl, RebarStyle.Standard);
-                    if (rb != null) { rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":" + que); n++; }
+                    if (rb != null) { rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":" + que); n++; return; }
+                    errG = "Revit no devolvió la barra";
                 }
-                catch (Exception ex) { log.Add($"{T(e, "lab")} {que}: {ex.Message}"); }
+                catch (Exception ex) { errG = ex.Message; }
+                try   // reintento sin ganchos
+                {
+                    var rb = Barra(doc, fi, Tipo(mm), new List<Curve> { Line.CreateBound(a0, a1) }, nl, RebarStyle.Standard);
+                    if (rb != null) { rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":" + que); n++; log.Add($"{que}: sin ganchos ({errG})"); }
+                }
+                catch (Exception ex2) { log.Add($"{que}: {errG} / {ex2.Message}"); }
             }
 
             // corridas (con gancho de 90° dentro de las columnas)
