@@ -233,11 +233,14 @@ namespace EstructuraProRevit
             // estribos por zonas desde la base
             double H = z1 - z0, lo = Math.Max(N(e, "lo"), Math.Max(Math.Max(b, h), H / 6)), so = Math.Max(N(e, "so", 10), 5) / 100.0, sf = Math.Max(N(e, "sf", 20), 8) / 100.0;
             lo = Math.Min(lo, H / 2);
-            var pos = new SortedSet<double>();
-            double z = 0.05; pos.Add(Math.Round(z, 3));
-            while (z + so <= lo + 1e-6) { z += so; pos.Add(Math.Round(z, 3)); }
-            while (z + sf <= H - lo + 1e-6) { z += sf; pos.Add(Math.Round(z, 3)); }
-            foreach (var q in pos.ToList()) pos.Add(Math.Round(H - q, 3));   // simétrico arriba
+            // zona de confinamiento: 1.er estribo a 5 cm, luego @so hasta Lo; zona central @sf repartida uniforme; zona superior = espejo de la inferior
+            var baja = new List<double> { 0.05 };
+            while (baja[baja.Count - 1] + so <= lo + 1e-6) baja.Add(Math.Round(baja[baja.Count - 1] + so, 3));
+            double zi = baja[baja.Count - 1], zs = H - zi, hueco = zs - zi;
+            int nc = Math.Max(1, (int)Math.Ceiling(hueco / sf - 1e-6));
+            var pos = new SortedSet<double>(baja);
+            for (int k = 1; k < nc; k++) pos.Add(Math.Round(zi + hueco * k / nc, 3));
+            foreach (var q in baja) pos.Add(Math.Round(H - q, 3));
             double exr = b / 2 - rec, eyr = h / 2 - rec;           // eje del estribo = cara menos recubrimiento
             IList<Curve> Lazo(double zz) => LazoGancho((u, w) => new XYZ(M(cx + u), M(cy + w), M(z0 + zz)), exr, eyr, dbe);
             n += Estribos(doc, fi, bte, pos.ToList(), Lazo, XYZ.BasisZ, marca, log);
