@@ -30,7 +30,20 @@ namespace EstructuraProRevit
         }
         public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
 
-        public static string CarpetaEnvios => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "EstructuraPro", "revit");
+        // «Documentos» puede estar redirigido a OneDrive: se revisan las dos ubicaciones y se usa el envío más reciente
+        public static string CarpetaEnvios => Path.GetDirectoryName(ArchivoEnvio());
+        public static string ArchivoEnvio(string nombre = "zapatas.json")
+        {
+            var cand = new[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "EstructuraPro", "revit", nombre),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "EstructuraPro", "revit", nombre),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OneDrive", "Documents", "EstructuraPro", "revit", nombre),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OneDrive", "Documentos", "EstructuraPro", "revit", nombre),
+            };
+            var hay = cand.Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+            return hay ?? cand[0];
+        }
     }
 
     [Transaction(TransactionMode.Manual)]
@@ -38,10 +51,10 @@ namespace EstructuraProRevit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
-            string f = Path.Combine(App.CarpetaEnvios, "zapatas.json");
+            string f = App.ArchivoEnvio();
             if (!File.Exists(f))
             {
-                TaskDialog.Show("EstructuraPro", "Todavía no hay un envío.\n\nEn EstructuraPro (programa de escritorio) abre Zapatas y pulsa «Enviar a Revit».\nSe guarda en:\n" + f);
+                TaskDialog.Show("EstructuraPro", "Todavía no hay un envío.\n\nEn EstructuraPro (programa de escritorio) abre Zapatas y pulsa «Enviar a Revit».\nSe busca en:\n" + f);
                 return Result.Cancelled;
             }
             return Importador.Zapatas(data.Application.ActiveUIDocument, f);
