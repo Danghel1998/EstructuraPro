@@ -5109,6 +5109,12 @@ function aplicarEn(mod, g, c) {
 }
 function devFalla(o) { const f = (x, d) => { if (!x || typeof x !== 'object' || d > 4) return false; for (const k in x) { const v = x[k]; if (v === false && /^pass_ld/.test(k)) return true; if (v && typeof v === 'object' && f(v, d + 1)) return true; } return false; }; return f(o.structResults?.development, 0); }
 function solucionesZapata(r) {
+  const o = ZP.ctl, ligero = [['updateStatusBadges'], ['updateStructuralSummary'], ['generateCalculationReport'], ['_updateRebar3DLegendDims']], orig = {}, rU = o.renderer?.updateData, r3 = o.renderer3D;
+  // durante las pruebas se omite el dibujo (planos, 3D de detalle, memoria): solo se calcula
+  for (const [m] of ligero) { orig[m] = o[m]; o[m] = () => {}; } if (o.renderer) o.renderer.updateData = () => {}; o.renderer3D = null;
+  try { return solucionesZapata0(r); } finally { for (const [m] of ligero) o[m] = orig[m]; if (o.renderer && rU) o.renderer.updateData = rU; o.renderer3D = r3; try { o.recalculateAndRender(); } catch (e) { console.error(e); } }
+}
+function solucionesZapata0(r) {
   const o = ZP.ctl, cur = ZP.cur, base = { c1: cur.c1, tipo: cur.tipo, c2: cur.c2, data: clon(o.data) }, K0 = kpisZP(), cands = [];
   const malo = (re) => K0.some((k) => !k.ok && re.test(k.t));
   const evalC = (titulo, detalle, fn, tipo = base.tipo, c2 = base.c2, predim, auto) => {
