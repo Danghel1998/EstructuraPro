@@ -80,19 +80,19 @@ main{padding:20px max(4vw,12px) 60px;max-width:1440px;margin:0 auto}
     <label class="btn wide" for="fxls" tabindex="0">2. Cargar Excel de ETABS</label><input id="fxls" type="file" accept=".xlsx,.xls" hidden><input id="fepro" type="file" accept=".epro,.json" hidden>
     <button class="btn wide" id="bDemo">3. Modelo de ejemplo</button>
     <button class="btn wide" id="bModelo" title="Mostrar u ocultar la vista 3D">Vista 3D al costado</button>
-    <div class="cadbox"><h3>AutoCAD</h3><div id="cadEst" class="mute">● Sin conectar</div>
+    <details class="cadbox" id="dCad"><summary><h3>AutoCAD</h3></summary><div id="cadEst" class="mute">● Sin conectar</div>
       <label class="cadv"><input type="checkbox" id="cadVivo"> Dibujar en vivo al elegir o cambiar un elemento</label>
       <button class="btn wide" id="cadUno">Dibujar elemento actual en AutoCAD</button>
       <button class="btn wide" id="cadTodos">Dibujar todos (vigas del piso / zapatas)</button>
-      <button class="btn wide" id="cadNuevo">Dibujar en un dibujo nuevo</button></div>
-    <div class="cadbox"><h3>Revit 2027</h3><div id="rvtEst" class="mute">Zapatas con su acero</div>
+      <button class="btn wide" id="cadNuevo">Dibujar en un dibujo nuevo</button></details>
+    <details class="cadbox" id="dRvt"><summary><h3>Revit 2027</h3></summary><div id="rvtEst" class="mute">Zapatas con su acero</div>
       <button class="btn wide" id="rvtZap">Enviar zapatas a Revit</button>
       <button class="btn wide" id="rvtCol">Enviar columnas a Revit</button>
       <button class="btn wide" id="rvtVig">Enviar vigas a Revit</button>
       <button class="btn wide" id="rvtVC">Enviar vigas de cimentación a Revit</button>
       <label class="mute" style="font-size:12px;display:block;margin:2px 0">Paños vacíos de la losa (ej. P3, P7): <input id="rvtVac" placeholder="escalera, ducto, vacío…" style="margin-top:2px"></label>
       <button class="btn wide" id="rvtLos">Enviar losas a Revit</button>
-      <div class="mute" style="font-size:11.5px;margin-top:4px">Luego, en Revit: pestaña <b>EstructuraPro</b> → <b>Zapatas</b>, <b>Columnas</b> o <b>Vigas (último envío)</b>.</div></div>
+      <div class="mute" style="font-size:11.5px;margin-top:4px">Luego, en Revit: pestaña <b>EstructuraPro</b> → <b>Zapatas</b>, <b>Columnas</b> o <b>Vigas (último envío)</b>.</div></details>
     <ul class="notas">
       <li>Leer de ETABS usa el ETABS que tengas abierto con el análisis corrido (puente de la app de escritorio).</li>
       <li>También puedes exportar las tablas a Excel desde ETABS (File → Export → ETABS Tables to Excel) y cargarlas aquí.</li>
@@ -228,7 +228,7 @@ body.izq0 #izq>*:not(#izqGrip){display:none}
 .est{display:flex;gap:6px;align-items:center;font-size:15px;font-weight:700;color:var(--bad)}.est i{width:9px;height:9px;border-radius:50%;background:currentColor}.est.on{color:var(--ok)}
 #izq .src{font-size:12px;color:var(--mute);margin:2px 0 12px}
 .btn.wide{display:block;width:100%;text-align:center;margin-bottom:8px;min-height:32px;font-weight:600}#bModelo.on{background:#cce4f7;border-color:#0078d7;color:var(--ink)}
-#izq .cadbox{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}#izq .cadbox h3{margin-bottom:4px}#cadEst{font-size:12px;margin-bottom:6px}.cadv{display:flex;gap:6px;align-items:flex-start;font-size:12.5px;margin-bottom:8px}.cadv input{margin-top:3px}
+#izq .cadbox{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}#izq .cadbox h3{margin-bottom:4px;display:inline}#izq .cadbox>summary{cursor:pointer;list-style:none;margin-bottom:6px;user-select:none}#izq .cadbox>summary::-webkit-details-marker{display:none}#izq .cadbox>summary::before{content:"▸ ";color:var(--mute)}#izq .cadbox[open]>summary::before{content:"▾ "}#cadEst{font-size:12px;margin-bottom:6px}.cadv{display:flex;gap:6px;align-items:flex-start;font-size:12.5px;margin-bottom:8px}.cadv input{margin-top:3px}
 ul.notas{margin:12px 0 0;padding-left:16px;font-size:12.5px;color:var(--ink)}ul.notas li{margin-bottom:9px}
 #izq .form{grid-template-columns:1fr 1fr;gap:6px 10px}#izq .form label{font-size:12px}#izq .chk{columns:1}#izq table{font-size:12px}#izq th,#izq td{padding:4px}#izq .drop{padding:14px;font-size:12.5px}
 /* centro */
