@@ -142,7 +142,7 @@ namespace EstructuraProRevit
                         if (bb != null && Math.Abs((bb.Max.X - bb.Min.X) - M(L)) > M(0.01) && Math.Abs((bb.Max.X - bb.Min.X) - M(B)) < M(0.01) && Math.Abs(L - B) > 0.01)
                         { ElementTransformUtils.RotateElement(doc, fi.Id, Line.CreateBound(p, p + XYZ.BasisZ), Math.PI / 2); doc.Regenerate(); }
                         creadas++;
-                        try { Solado(doc, z, nivel, L, B, hz, offTop, key, log); } catch (ex) { log.Add($"Solado {S(z, "lab", key)}: {ex.Message}"); }
+                        try { Solado(doc, z, nivel, L, B, hz, offTop, key, log); } catch (Exception ex) { log.Add($"Solado {S(z, "lab", key)}: {ex.Message}"); }
                         barras += Parrilla(doc, fi, z, rec, gancho, log);
                     }
                     catch (Exception ex) { log.Add($"{S(z, "lab", key)}: {ex.Message}"); }
