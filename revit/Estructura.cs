@@ -60,7 +60,7 @@ namespace EstructuraProRevit
                 var fo = t.GetFailureHandlingOptions(); fo.SetFailuresPreprocessor(new SinAvisos()); t.SetFailureHandlingOptions(fo);
                 var cat = columnas ? BuiltInCategory.OST_StructuralColumns : BuiltInCategory.OST_StructuralFraming;
                 var viejos = new FilteredElementCollector(doc).OfCategory(cat).WhereElementIsNotElementType()
-                    .Where(e => { var c = e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? ""; return c.StartsWith("EPRO:") && (columnas || c.StartsWith("EPRO:VC:") == vc); }).Select(e => e.Id).ToList();
+                    .Where(e => { var c = e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? ""; return c.StartsWith("EPRO:") && !c.StartsWith("EPRO:LOSA") && (columnas || c.StartsWith("EPRO:VC:") == vc); }).Select(e => e.Id).ToList();
                 if (viejos.Count > 0) { doc.Delete(viejos); log.Add($"Reemplazados {viejos.Count} elementos del envío anterior."); }
 
                 var baseSym = Familia(doc, cat, columnas ? new[] { "column", "columna" } : new[] { "beam", "viga" }, log);
@@ -94,7 +94,7 @@ namespace EstructuraProRevit
         }
 
         // ------------------------------------------------------------ familias, niveles
-        static FamilySymbol Familia(Document doc, BuiltInCategory cat, string[] palabras, List<string> log)
+        internal static FamilySymbol Familia(Document doc, BuiltInCategory cat, string[] palabras, List<string> log)
         {
             FamilySymbol Buscar() => new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).OfCategory(cat).Cast<FamilySymbol>()
                 .Where(s => Param(s, NomB) != null && Param(s, NomH) != null)
@@ -113,7 +113,7 @@ namespace EstructuraProRevit
             return null;
         }
 
-        static FamilySymbol TipoSeccion(Document doc, FamilySymbol baseSym, string nombre, double b, double h)
+        internal static FamilySymbol TipoSeccion(Document doc, FamilySymbol baseSym, string nombre, double b, double h)
         {
             var sym = new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().FirstOrDefault(s => s.Family.Id == baseSym.Family.Id && s.Name == nombre)
                       ?? (FamilySymbol)baseSym.Duplicate(nombre);
@@ -369,9 +369,11 @@ namespace EstructuraProRevit
             {
                 t.Start();
                 var fo = t.GetFailureHandlingOptions(); fo.SetFailuresPreprocessor(new SinAvisos()); t.SetFailureHandlingOptions(fo);
-                var viejos = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Floors).WhereElementIsNotElementType()
-                    .Where(e => (e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? "").StartsWith("EPRO:")).Select(e => e.Id).ToList();
-                if (viejos.Count > 0) { doc.Delete(viejos); log.Add($"Reemplazadas {viejos.Count} losas del envío anterior."); }
+                var viejos = new List<ElementId>();
+                foreach (var cat in new[] { BuiltInCategory.OST_Floors, BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_GenericModel })
+                    viejos.AddRange(new FilteredElementCollector(doc).OfCategory(cat).WhereElementIsNotElementType()
+                        .Where(e => (e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? "").StartsWith("EPRO:LOSA")).Select(e => e.Id));
+                if (viejos.Count > 0) { doc.Delete(viejos); log.Add($"Reemplazados {viejos.Count} elementos de losas del envío anterior."); }
                 var baseTipo = new FilteredElementCollector(doc).OfClass(typeof(FloorType)).Cast<FloorType>().FirstOrDefault(x => !x.IsFoundationSlab);
                 if (baseTipo == null) { t.RollBack(); TaskDialog.Show("EstructuraPro", "El proyecto no tiene ningún tipo de losa (suelo). Crea uno y vuelve a intentarlo."); return Result.Failed; }
                 foreach (var e in lista.EnumerateArray())
@@ -381,9 +383,9 @@ namespace EstructuraProRevit
                     {
                         double h = N(e, "h", 0.20), z = N(e, "z"), x0 = N(e, "x0"), x1 = N(e, "x1"), y0 = N(e, "y0"), y1 = N(e, "y1");
                         bool al = e.TryGetProperty("aligerada", out var av) && av.GetBoolean();
-                        string nom = $"Losa {(al ? "aligerada" : "maciza")} h={h * 100:0}";
+                        double hf = al ? 0.05 : h; string nom = al ? "Losa aligerada tope 5 cm" : $"Losa maciza h={h * 100:0}";
                         var tipo = new FilteredElementCollector(doc).OfClass(typeof(FloorType)).Cast<FloorType>().FirstOrDefault(x => x.Name == nom) ?? (FloorType)baseTipo.Duplicate(nom);
-                        var cs = CompoundStructure.CreateSimpleCompoundStructure(new List<CompoundStructureLayer> { new CompoundStructureLayer(M(h), MaterialFunctionAssignment.Structure, ElementId.InvalidElementId) });
+                        var cs = CompoundStructure.CreateSimpleCompoundStructure(new List<CompoundStructureLayer> { new CompoundStructureLayer(M(hf), MaterialFunctionAssignment.Structure, ElementId.InvalidElementId) });
                         tipo.SetCompoundStructure(cs);
                         var lvl = Nivel(doc, z);
                         var lazo = new CurveLoop();
@@ -394,13 +396,13 @@ namespace EstructuraProRevit
                         fl.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL)?.Set(1);
                         fl.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM)?.Set(0.0);
                         doc.Regenerate(); pisos++;
-                        barras += Acero(doc, fl, e, x0, x1, y0, y1, z, h, log, st);
+                        barras += al ? Aligerada(doc, fl, e, x0, x1, y0, y1, z, h, lvl, log, st) : Acero(doc, fl, e, x0, x1, y0, y1, z, h, log, st);
                     }
                     catch (Exception ex) { log.Add($"{st}: {ex.Message}"); }
                 }
                 t.Commit();
             }
-            TaskDialog.Show("EstructuraPro", $"Listo: {pisos} losas y {barras} conjuntos de acero.\nLas viguetas van en la dirección más corta de la planta; el acero negativo de apoyos no se modela." + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
+            TaskDialog.Show("EstructuraPro", $"Listo: {pisos} losas y {barras} conjuntos de acero.\nAligerada = tope de 5 cm + viguetas de 10 cm cada 40 cm + ladrillos de 30x30. Las viguetas van en la dirección más corta; el acero negativo de apoyos no se modela." + (log.Count > 0 ? "\n\n" + string.Join("\n", log.Select(l => l.Length > 160 ? l.Substring(0, 160) : l).Distinct().Take(8)) : ""));
             return Result.Succeeded;
         }
 
@@ -427,6 +429,74 @@ namespace EstructuraProRevit
                     rb.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca); n++;
                 }
                 catch (Exception ex) { log.Add($"{marca}: {ex.Message}"); break; }
+            }
+            return n;
+        }
+
+        static int Aligerada(Document doc, Floor fl, JsonElement e, double x0, double x1, double y0, double y1, double z, double h, Level lvl, List<string> log, string st)
+        {
+            int n = 0; bool dirY = e.TryGetProperty("dir", out var dv) && dv.GetString() == "y";
+            string marca = "EPRO:LOSA:" + st, tag = null;
+            var log2 = new List<string>();
+            var baseSym = Estr.Familia(doc, BuiltInCategory.OST_StructuralFraming, new[] { "beam", "viga" }, log2);
+            if (baseSym == null) { log.AddRange(log2); return 0; }
+            double hr = h - 0.05, bw = 0.10, paso = 0.40, marg = 0.15, ladr = 0.30;
+            var sym = Estr.TipoSeccion(doc, baseSym, $"Vigueta ({bw * 100:0}x{hr * 100:0})", bw, hr);
+            if (!sym.IsActive) { sym.Activate(); doc.Regenerate(); }
+            double c0 = dirY ? x0 : y0, c1 = dirY ? x1 : y1, a0 = (dirY ? y0 : x0) + marg, a1 = (dirY ? y1 : x1) - marg;
+            int nv = Math.Max(2, (int)Math.Floor((c1 - c0 - 2 * marg - bw) / paso) + 1);
+            var cents = Enumerable.Range(0, nv).Select(i => c0 + marg + bw / 2 + i * paso).Where(c => c <= c1 - marg).ToList();
+            XYZ Pt(double a, double c, double zz) => dirY ? new XYZ(M(c), M(a), M(zz)) : new XYZ(M(a), M(c), M(zz));
+            // armadura de la vigueta
+            RebarBarType bt = null; int filas = 1; double mm = 12.7;
+            if (e.TryGetProperty("inf", out var inf) && inf.ValueKind == JsonValueKind.Object) { mm = N(inf, "dbmm", 12.7); filas = Math.Max(1, (int)N(inf, "n", 1)); bt = Importador.Barra(doc, IdB(mm), mm); }
+            foreach (var c in cents)
+            {
+                try
+                {
+                    var fi = doc.Create.NewFamilyInstance(Line.CreateBound(Pt(a0, c, z), Pt(a1, c, z)), sym, lvl, Autodesk.Revit.DB.Structure.StructuralType.Beam);
+                    fi.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":vigueta");
+                    var zj = fi.get_Parameter(BuiltInParameter.Z_JUSTIFICATION); if (zj != null && !zj.IsReadOnly) zj.Set(0);
+                    var zo = fi.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE); if (zo != null && !zo.IsReadOnly) zo.Set(M(-0.05));
+                    doc.Regenerate(); n++;
+                    if (bt != null)
+                        for (int k = 0; k < filas; k++)
+                        {
+                            double off = filas == 1 ? 0 : (k - (filas - 1) / 2.0) * 0.045, zb = z - h + 0.03 + mm / 2000.0;
+                            var norm = dirY ? XYZ.BasisX : XYZ.BasisY;
+                            var rb = Rebar.CreateFromCurves(doc, RebarStyle.Standard, bt, fi, norm, new List<Curve> { Line.CreateBound(Pt(a0 + 0.03, c + off, zb), Pt(a1 - 0.03, c + off, zb)) }, new BarTerminationsData(doc), true, true);
+                            rb?.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":acero"); n++;
+                        }
+                }
+                catch (Exception ex) { log.Add("vigueta: " + ex.Message); break; }
+            }
+            // ladrillos 30x30 entre viguetas (un DirectShape por fila)
+            try
+            {
+                var cat = new ElementId(BuiltInCategory.OST_GenericModel);
+                for (int i = 0; i + 1 < cents.Count; i++)
+                {
+                    double cl = cents[i] + bw / 2, cr = cents[i + 1] - bw / 2; if (cr - cl < 0.05) continue;
+                    var solidos = new List<GeometryObject>();
+                    for (double a = a0; a < a1 - 1e-6; a += ladr)
+                    {
+                        double b2 = Math.Min(a + ladr, a1);
+                        var lp = new CurveLoop(); var q = new[] { Pt(a, cl, z - h), Pt(b2, cl, z - h), Pt(b2, cr, z - h), Pt(a, cr, z - h) };
+                        for (int k = 0; k < 4; k++) lp.Append(Line.CreateBound(q[k], q[(k + 1) % 4]));
+                        solidos.Add(GeometryCreationUtilities.CreateExtrusionGeometry(new List<CurveLoop> { lp }, XYZ.BasisZ, M(hr)));
+                    }
+                    var ds = DirectShape.CreateElement(doc, cat); ds.SetShape(solidos);
+                    ds.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(marca + ":ladrillo"); ds.Name = "Ladrillo de techo";
+                }
+            }
+            catch (Exception ex) { log.Add("ladrillos: " + ex.Message); }
+            // temperatura en el tope (perpendicular a las viguetas)
+            if (e.TryGetProperty("temp", out var tp) && tp.ValueKind == JsonValueKind.Object)
+            {
+                double tm = N(tp, "dbmm", 6.4), sep = Math.Max(N(tp, "sep", 0.25), 0.1), rec = 0.02;
+                var bt2 = Importador.Barra(doc, "1/4", tm); double zz = z - 0.025;
+                n += dirY ? Malla(doc, fl, bt2, true, x0 + rec, x1 - rec, y0, y1, zz, sep, 1, 0, marca + ":temp", log)
+                          : Malla(doc, fl, bt2, false, y0 + rec, y1 - rec, x0, x1, zz, sep, 1, 0, marca + ":temp", log);
             }
             return n;
         }
