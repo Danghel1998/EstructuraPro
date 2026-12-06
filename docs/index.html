@@ -5460,16 +5460,27 @@ function pintarPlatea() {
   const top = $('#zTop'); if (!top) return;
   let el = $('#zPlatea');
   const pl = S.cfg.platea ? calcPlatea({ v: S.cfg.platea.v, keys: S.cfg.platea.keys }) : null;
+  const zA = $('#zApp'), cubre = pl && (!S.cfg.platea.keys || S.cfg.platea.keys.includes(S.sel.zapatas));
+  if (zA) zA.hidden = !!cubre;
   if (!pl) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'zPlatea'; top.insertAdjacentElement('afterend', el); }
   S.R.zapatas.forEach((z) => { if (!S.cfg.platea.keys || S.cfg.platea.keys.includes(z.key)) z.okZP = pl.ok; });
   const f = (x, d = 2) => fx(x, d);
-  const W = 520, H = 330, k = Math.min((W - 60) / pl.Lx, (H - 60) / pl.Ly), X = (x) => 30 + (x - pl.X0) * k, Y = (y) => H - 30 - (y - pl.Y0) * k;
+  const W = 520, H = 330, k = Math.min((W - 60) / pl.Lx, (H - 85) / pl.Ly), X = (x) => 30 + (x - pl.X0) * k, Y = (y) => H - 45 - (y - pl.Y0) * k;
   const esq = [[pl.X0, pl.Y0], [pl.X1, pl.Y0], [pl.X1, pl.Y1], [pl.X0, pl.Y1]], g = pl.serv.reduce((a, s) => (s.qmax / s.lim > a.qmax / a.lim ? s : a), pl.serv[0]);
-  const svg = `<svg viewBox="0 0 ${W} ${H}"><rect x="${X(pl.X0)}" y="${Y(pl.Y1)}" width="${pl.Lx * k}" height="${pl.Ly * k}" fill="color-mix(in srgb,var(--steel) 12%,transparent)" stroke="var(--steel)" stroke-width="2"/>${pl.col.map((c) => `<rect x="${X(c.x) - c.cx * k / 2}" y="${Y(c.y) - c.cy * k / 2}" width="${c.cx * k}" height="${c.cy * k}" fill="var(--ink)" opacity=".8"/>`).join('')}<text x="${X(pl.X0)}" y="${Y(pl.Y1) - 6}" style="font-size:11px">${f(pl.Lx)} m</text><text x="${X(pl.X1) + 6}" y="${Y((pl.Y0 + pl.Y1) / 2)}" style="font-size:11px">${f(pl.Ly)} m</text>${pl.lind.length ? '<text x="30" y="14" style="font-size:11px;fill:var(--bad)">Los bordes con lindero quedan a su distancia</text>' : ''}</svg>`;
+  const dbm = (a) => (BARS[a.id]?.d || 1.59) * 10, esp = (a) => Math.max(a.s, 5) / 100;
+  const nX = Math.max(2, Math.floor((pl.Ly - 0.15) / esp(pl.aX)) + 1), nY = Math.max(2, Math.floor((pl.Lx - 0.15) / esp(pl.aY)) + 1);
+  const bx = Array.from({ length: nX }, (_, i) => `<line x1="${X(pl.X0) + 4}" x2="${X(pl.X1) - 4}" y1="${Y(pl.Y0 + 0.075 + (pl.Ly - 0.15) * i / (nX - 1))}" y2="${Y(pl.Y0 + 0.075 + (pl.Ly - 0.15) * i / (nX - 1))}" stroke="#e63946" stroke-width=".8"/>`).join('');
+  const by = Array.from({ length: nY }, (_, i) => `<line y1="${Y(pl.Y1) + 4}" y2="${Y(pl.Y0) - 4}" x1="${X(pl.X0 + 0.075 + (pl.Lx - 0.15) * i / (nY - 1))}" x2="${X(pl.X0 + 0.075 + (pl.Lx - 0.15) * i / (nY - 1))}" stroke="#3a86ff" stroke-width=".8"/>`).join('');
+  const ejes = pl.col.map((c) => `<text x="${X(c.x)}" y="${Y(c.y) - c.cy * k / 2 - 3}" text-anchor="middle" style="font-size:10px;fill:var(--ink)">${esc(c.lab)}</text>`).join('');
+  const dimX = `<line x1="${X(pl.X0)}" x2="${X(pl.X1)}" y1="${H - 12}" y2="${H - 12}" stroke="var(--mute)"/><text x="${(X(pl.X0) + X(pl.X1)) / 2}" y="${H - 15}" text-anchor="middle" style="font-size:11px">${f(pl.Lx)} m</text>`;
+  const dimY = `<line y1="${Y(pl.Y1)}" y2="${Y(pl.Y0)}" x1="${X(pl.X1) + 10}" x2="${X(pl.X1) + 10}" stroke="var(--mute)"/><text transform="translate(${X(pl.X1) + 7},${(Y(pl.Y0) + Y(pl.Y1)) / 2}) rotate(-90)" text-anchor="middle" style="font-size:11px">${f(pl.Ly)} m</text>`;
+  const svg = `<svg viewBox="0 0 ${W} ${H}"><rect x="${X(pl.X0)}" y="${Y(pl.Y1)}" width="${pl.Lx * k}" height="${pl.Ly * k}" fill="color-mix(in srgb,var(--steel) 12%,transparent)" stroke="var(--steel)" stroke-width="2"/>${bx}${by}${pl.col.map((c) => `<rect x="${X(c.x) - c.cx * k / 2}" y="${Y(c.y) - c.cy * k / 2}" width="${c.cx * k}" height="${c.cy * k}" fill="var(--ink)" opacity=".85"/>`).join('')}${ejes}${dimX}${dimY}${pl.lind.length ? '<text x="30" y="14" style="font-size:11px;fill:var(--bad)">Los bordes con lindero quedan a su distancia</text>' : ''}<text x="30" y="${H - 26}" style="font-size:10px;fill:#e63946">━ Ø${pl.aX.id}" @ ${m2s(pl.aX.s)} (X)</text><text x="170" y="${H - 26}" style="font-size:10px;fill:#3a86ff">━ Ø${pl.aY.id}" @ ${m2s(pl.aY.s)} (Y)</text></svg>`;
+  const SW = 520, SH = 170, sk = Math.min((SW - 60) / pl.Lx, 90 / pl.h / 1), sx = (SW - 40) / pl.Lx, hh = Math.min(pl.h * 90, 70), sX = (x) => 20 + (x - pl.X0) * sx, yT = 40, yB = yT + hh;
+  const sec = `<svg viewBox="0 0 ${SW} ${SH}"><text x="20" y="16" style="font-size:12px;font-weight:600">Sección A‑A (corte en X)</text><rect x="${sX(pl.X0)}" y="${yT}" width="${pl.Lx * sx}" height="${hh}" fill="color-mix(in srgb,var(--steel) 14%,transparent)" stroke="var(--steel)" stroke-width="2"/><line x1="${sX(pl.X0) + 6}" x2="${sX(pl.X1) - 6}" y1="${yB - 7}" y2="${yB - 7}" stroke="#e63946" stroke-width="2.5"/><line x1="${sX(pl.X0) + 6}" x2="${sX(pl.X1) - 6}" y1="${yT + 7}" y2="${yT + 7}" stroke="#e63946" stroke-width="2.5"/>${pl.col.map((c) => `<rect x="${sX(c.x) - c.cx * sx / 2}" y="${yT - 22}" width="${c.cx * sx}" height="22" fill="var(--ink)" opacity=".8"/>`).join('')}<text x="${sX(pl.X0)}" y="${yB + 18}" style="font-size:11px">h = ${f(pl.h)} m · recubrimiento 7.5 cm · malla Ø${pl.aX.id}" @ ${m2s(pl.aX.s)} en ambas caras (X) y Ø${pl.aY.id}" @ ${m2s(pl.aY.s)} (Y)</text><text x="${sX(pl.X0)}" y="${yB + 34}" style="font-size:11px">Voladizo máx. ${f(pl.vol)} m · ${f(pl.Lx)} m de largo</text></svg>`;
   el.innerHTML = `<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3 style="margin:0;flex:1">Platea de cimentación ${pill(pl.ok)}</h3><label class="mute" style="font-size:13px">Voladizo (m) <input id="plV" value="${esc(S.cfg.platea.v || '')}" placeholder="auto ${f(pl.v)}" style="width:80px"></label><button class="btn" id="plQuitar">Volver a zapatas</button></div>
   <p class="mute" style="font-size:13px">Una sola losa bajo las ${pl.col.length} columnas, por el método rígido. Es un prediseño: para el diseño final modela la platea con resortes (SAFE o ETABS).</p>
-  <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"><div class="fig" style="max-width:640px">${svg}</div><div class="scroll">
+  <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"><div class="fig" style="max-width:640px">${svg}</div><div class="fig" style="max-width:640px">${sec}</div><div class="scroll">
   <table><tbody><tr><td>Dimensiones en planta</td><td class="n"><b>${f(pl.Lx)} × ${f(pl.Ly)} m</b> (A = ${f(pl.A, 1)} m²)</td></tr><tr><td>Voladizo máx.</td><td class="n">${f(pl.vol)} m</td></tr><tr><td>Peralte (punzonamiento y corte)</td><td class="n"><b>h = ${f(pl.h)} m</b> · d = ${f(pl.d, 1)} cm</td></tr>
   <tr><td>Acero en X, ambas caras</td><td class="n"><b>Ø${pl.aX.id}" @ ${m2s(pl.aX.s)}</b> (As ${f(pl.aX.As)} cm²/m)</td></tr><tr><td>Acero en Y, ambas caras</td><td class="n"><b>Ø${pl.aY.id}" @ ${m2s(pl.aY.s)}</b> (As ${f(pl.aY.As)} cm²/m)</td></tr>
   <tr><td>Presión crítica</td><td class="n">${f(g.qmax / 10, 3)} kg/cm² ≤ ${f(g.lim / 10, 3)} (${esc(g.lab)}) ${pill(pl.okS)}</td></tr><tr><td>Punzonamiento (peor columna)</td><td class="n">${f(Math.max(...pl.punz.map((q) => q.r)) * 100, 0)} % ${pill(pl.okP)}</td></tr><tr><td>Corte en voladizo</td><td class="n">${f(pl.cort.Vu)} ≤ ${f(pl.cort.cap)} t/m ${pill(pl.cort.ok)}</td></tr>
@@ -5853,7 +5864,17 @@ function geoAcero() {
     const za = v.z - rec, zb = v.z - v.h + rec, zc = (za + zb) / 2, lz = lazoGanchoPts(v.b / 2 - rec, (za - zb) / 2, dbe), E = O(v.key, tp, v.story, v.dbeMm);
     for (const s of v.estribos || []) estribo(E, lz.map(([u, w]) => P(sa + s, u, zc + w)));
   }
-  for (const z of revitZapatas()?.zapatas || []) {
+  let ocultas = new Set(); try { ocultas = geoZap().oculto; } catch (e) {}
+  if (S.cfg.platea) try {   // platea: malla en ambas caras, ganchos en los bordes
+    const pl = calcPlatea({ keys: S.cfg.platea.keys, v: S.cfg.platea.v });
+    if (pl) {
+      const top = Math.max(...pl.col.map((c) => c.z.p?.z ?? -1e9).filter((v) => v > -1e8), 0), dX = (BARS[pl.aX.id]?.d || 1.59) * 10, dY = (BARS[pl.aY.id]?.d || 1.59) * 10, rc = 0.075, hk = Math.min(0.15, pl.h / 3);
+      const oX = O('__pl', 'zap', 'Base', dX), oY = O('__pl', 'zap', 'Base', dY), nX = Math.max(2, Math.floor((pl.Ly - 2 * rc) / (Math.max(pl.aX.s, 5) / 100)) + 1), nY = Math.max(2, Math.floor((pl.Lx - 2 * rc) / (Math.max(pl.aY.s, 5) / 100)) + 1);
+      for (const [zz, sg] of [[top - pl.h + rc + dX / 2000, 1], [top - rc - dX / 2000, -1]]) for (let i = 0; i < nX; i++) { const y = pl.Y0 + rc + (pl.Ly - 2 * rc) * i / (nX - 1); barra(oX, [[pl.X0 + rc, y, zz + sg * hk], [pl.X0 + rc, y, zz], [pl.X1 - rc, y, zz], [pl.X1 - rc, y, zz + sg * hk]], 1, 1); }
+      for (const [zz, sg] of [[top - pl.h + rc + dX / 1000 + dY / 2000, 1], [top - rc - dX / 1000 - dY / 2000, -1]]) for (let i = 0; i < nY; i++) { const x = pl.X0 + rc + (pl.Lx - 2 * rc) * i / (nY - 1); barra(oY, [[x, pl.Y0 + rc, zz + sg * hk], [x, pl.Y0 + rc, zz], [x, pl.Y1 - rc, zz], [x, pl.Y1 - rc, zz + sg * hk]], 1, 1); }
+    }
+  } catch (e) { console.error(e); }
+  for (const z of (revitZapatas()?.zapatas || []).filter((q) => !ocultas.has(q.key))) {
     const cx = z.x + (z.ox || 0), cy = z.y + (z.oy || 0), top = (S.R.zapatas.find((q) => q.key === z.key)?.p.z ?? 0), zz = top - z.hz + 0.075 + z.dbmm / 2000;
     const o = O(z.key, 'zap', 'Base', z.dbmm), hk = 0.15, rc = 0.075;
     const nL = Math.max(2, Math.floor((z.B - 2 * rc) / (z.sL / 100)) + 1), nB = Math.max(2, Math.floor((z.L - 2 * rc) / (z.sB / 100)) + 1);
